@@ -1,0 +1,31 @@
+"""Story narrative video template strategy."""
+
+from typing import Any, Dict, List, Tuple
+from shared import registry
+from services.svc_video.templates.explainer import validate_video_scenes
+
+
+@registry.register("video_template", "story")
+class StoryVideoTemplate:
+    """Narrative story video template."""
+
+    def build_prompt(self, transcript: str, opts: Dict[str, Any], template_body: str = "") -> Tuple[str, str]:
+        system = (
+            "You are a narrative video creator. Break the content into 5 to 10 story arc video scenes. "
+            "CRITICAL REQUIREMENT: Each scene MUST have a narration of AT MOST 120 characters.\n"
+            "Always respond with pure valid JSON matching this schema:\n"
+            "{\n"
+            '  "title": "Story Video",\n'
+            '  "scenes": [\n'
+            '    {"n": 1, "title": "The Hook", "narration": "What if everything you knew changed?"},\n'
+            '    {"n": 2, "title": "The Struggle", "narration": "Most creators hit a bottleneck here."}\n'
+            "  ]\n"
+            "}\n"
+            "Do not include markdown code block formatting."
+        )
+        instructions = template_body or "Create a story arc video script."
+        user = f"{instructions}\n\nSource transcript:\n{transcript}"
+        return system, user
+
+    def validate(self, scenes: List[Dict[str, Any]]) -> List[str]:
+        return validate_video_scenes(scenes)

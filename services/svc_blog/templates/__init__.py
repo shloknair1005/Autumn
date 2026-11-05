@@ -1,0 +1,1 @@
+"""Blog templates package."""

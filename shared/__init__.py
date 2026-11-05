@@ -1,0 +1,1 @@
+"""Autumn shared core package."""

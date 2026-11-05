@@ -1,0 +1,662 @@
+// Autumn Gateway UI Application
+
+document.addEventListener("DOMContentLoaded", () => {
+    const jobForm = document.getElementById("job-form");
+    const sourceText = document.getElementById("source-text");
+    const sourceFile = document.getElementById("source-file");
+    const sourceTopic = document.getElementById("source-topic");
+    const blogTemplateSelect = document.getElementById("blog-template-select");
+    const carouselTemplateSelect = document.getElementById("carousel-template-select");
+    const videoTemplateSelect = document.getElementById("video-template-select");
+    const jobsTbody = document.getElementById("jobs-tbody");
+    const historyCounter = document.getElementById("history-counter");
+    const tabButtons = document.querySelectorAll(".tab-btn");
+    const tabPanes = document.querySelectorAll(".tab-pane");
+
+    const resultSection = document.getElementById("result-section");
+    const resultTitle = document.getElementById("result-title");
+    const resultBody = document.getElementById("result-body");
+    const closeResultBtn = document.getElementById("close-result-btn");
+
+    let activeTab = "tab-text";
+
+    // Tab switcher
+    tabButtons.forEach(btn => {
+        btn.addEventListener("click", () => {
+            tabButtons.forEach(b => b.classList.remove("active"));
+            tabPanes.forEach(p => p.classList.remove("active"));
+
+            btn.classList.add("active");
+            activeTab = btn.getAttribute("data-tab");
+            document.getElementById(activeTab).classList.add("active");
+        });
+    });
+
+    closeResultBtn.addEventListener("click", () => {
+        resultSection.classList.add("hidden");
+    });
+
+    // Load templates
+    async function loadTemplates() {
+        try {
+            const blogRes = await fetch("/api/templates/blog");
+            if (blogRes.ok) {
+                const data = await blogRes.json();
+                if (data.templates && data.templates.length > 0) {
+                    blogTemplateSelect.innerHTML = data.templates.map(t => 
+                        `<option value="${t.id}">${t.name}</option>`
+                    ).join("");
+                }
+            }
+
+            const carouselRes = await fetch("/api/templates/carousel");
+            if (carouselRes.ok) {
+                const data = await carouselRes.json();
+                if (data.templates && data.templates.length > 0) {
+                    carouselTemplateSelect.innerHTML = data.templates.map(t => 
+                        `<option value="${t.id}">${t.name}</option>`
+                    ).join("");
+                }
+            }
+
+            const videoRes = await fetch("/api/templates/video");
+            if (videoRes.ok) {
+                const data = await videoRes.json();
+                if (data.templates && data.templates.length > 0) {
+                    videoTemplateSelect.innerHTML = data.templates.map(t => 
+                        `<option value="${t.id}">${t.name}</option>`
+                    ).join("");
+                }
+            }
+        } catch (e) {
+            console.error("Failed to load templates", e);
+        }
+    }
+
+    // Fetch and render jobs
+    async function loadJobs() {
+        try {
+            const res = await fetch("/api/jobs");
+            if (!res.ok) return;
+            const data = await res.json();
+            renderJobs(data.jobs || []);
+        } catch (err) {
+            console.error("Failed to load jobs", err);
+        }
+    }
+
+    function renderJobs(jobs) {
+        historyCounter.textContent = `${jobs.length} job${jobs.length === 1 ? "" : "s"}`;
+        if (!jobs || jobs.length === 0) {
+            jobsTbody.innerHTML = `<tr><td colspan="6" class="empty-state">No jobs found. Create one above to get started.</td></tr>`;
+            return;
+        }
+
+        jobsTbody.innerHTML = jobs.map(j => {
+            const dateStr = j.created_at ? new Date(j.created_at).toLocaleTimeString() : "";
+            const snippet = (j.source_value || "").substring(0, 35) + ((j.source_value || "").length > 35 ? "..." : "");
+            
+            const fmtStatus = j.format_status || {};
+            const formatHtml = Object.entries(fmtStatus).map(([fmt, st]) => {
+                let retryBtn = "";
+                if (st === "error") {
+                    retryBtn = ` <button class="retry-btn" data-job-id="${j.id}" data-format="${fmt}" style="margin-left:4px; padding: 2px 6px; font-size: 0.7rem; background:#fee2e2; color:#b91c1c; border-radius:4px; border:1px solid #f87171; cursor:pointer;">Retry</button>`;
+                } else if (st === "running") {
+                    retryBtn = ` <button disabled style="margin-left:4px; padding: 2px 6px; font-size: 0.7rem; background:#e2e8f0; color:#64748b; border-radius:4px; border:1px solid #cbd5e1;">Retrying...</button>`;
+                }
+                return `<span class="format-tag">${fmt}: ${st}${retryBtn}</span>`;
+            }).join(" ");
+
+            const hasCompletedFormat = Object.values(fmtStatus).some(st => st === "complete");
+            const viewBtn = hasCompletedFormat 
+                ? `<button class="btn-action view-btn" data-id="${j.id}">View</button>` 
+                : "";
+
+            return `
+                <tr data-id="${j.id}">
+                    <td>${dateStr}</td>
+                    <td><span class="format-tag">${j.source_kind || "text"}</span></td>
+                    <td title="${escapeHtml(j.source_value)}">${escapeHtml(snippet)}</td>
+                    <td><span class="status-pill status-${j.status}">${j.status}</span></td>
+                    <td><div class="format-tags">${formatHtml}</div></td>
+                    <td>
+                        ${viewBtn}
+                        <button class="btn btn-danger delete-btn" data-id="${j.id}">Delete</button>
+                    </td>
+                </tr>
+            `;
+        }).join("");
+    }
+
+    function escapeHtml(str) {
+        if (!str) return "";
+        return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    // View content item
+    async function viewJobContent(jobId) {
+        try {
+            const res = await fetch(`/api/content/${jobId}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            const items = data.items || [];
+
+            if (items.length === 0) {
+                resultBody.innerHTML = "<p>No generated content available for this job yet.</p>";
+            } else {
+                let htmlParts = [];
+                for (const item of items) {
+                    let filesHtml = "";
+                    let previewContent = "";
+                    let previewImageHtml = "";
+
+                    if (item.files && item.files.length > 0) {
+                        for (const filePath of item.files) {
+                            const filename = filePath.split(/[\\/]/).pop();
+                            const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}`;
+                            filesHtml += `<a href="${viewUrl}" target="_blank">Open ${escapeHtml(filename)}</a>`;
+
+                            if (filename.endsWith(".md")) {
+                                try {
+                                    const mdRes = await fetch(viewUrl);
+                                    if (mdRes.ok) {
+                                        previewContent = await mdRes.text();
+                                    }
+                                } catch (e) {}
+                            } else if (filename.endsWith("carousel.json")) {
+                                try {
+                                    const jsonRes = await fetch(viewUrl);
+                                    if (jsonRes.ok) {
+                                        const deck = await jsonRes.json();
+                                        const slidesHtml = (deck.slides || []).map(s => 
+                                            `Slide ${s.n}: ${s.title}\n` + (s.bullets || []).map(b => `  • ${b}`).join("\n")
+                                        ).join("\n\n");
+                                        previewContent = `Deck: ${deck.title || "Untitled"}\nTotal Slides: ${(deck.slides || []).length}\n\n${slidesHtml}`;
+                                    }
+                                } catch (e) {}
+                            } else if (filename.endsWith(".png") && !previewImageHtml) {
+                                previewImageHtml = `<div class="image-preview-wrapper"><img src="${viewUrl}" alt="Slide 1 Preview" class="slide-preview-img"></div>`;
+                            } else if (filename.endsWith(".mp4") && !previewImageHtml) {
+                                previewImageHtml = `<div class="video-preview-wrapper"><video controls class="video-preview-player" src="${viewUrl}"></video></div>`;
+                            }
+                        }
+                    }
+
+                    htmlParts.push(`
+                        <div class="result-card">
+                            <h3>${escapeHtml(item.title || item.format.toUpperCase())}</h3>
+                            <p class="subtitle">Format: ${item.format} | Template: ${item.template}</p>
+                            ${previewImageHtml}
+                            ${previewContent ? `<div class="result-content-preview">${escapeHtml(previewContent)}</div>` : ""}
+                            <div class="result-links">${filesHtml}</div>
+                        </div>
+                    `);
+                }
+                resultBody.innerHTML = htmlParts.join("");
+            }
+
+            resultTitle.textContent = `Job Content: ${jobId.substring(0, 8)}`;
+            resultSection.classList.remove("hidden");
+            resultSection.scrollIntoView({ behavior: "smooth" });
+        } catch (e) {
+            console.error("Failed to load content for job", jobId, e);
+        }
+    }
+
+    // Submit new job
+    jobForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+
+        const checkedFormats = Array.from(
+            document.querySelectorAll('input[name="format"]:checked')
+        ).map(cb => cb.value);
+
+        if (checkedFormats.length === 0) {
+            alert("Please select at least one format.");
+            return;
+        }
+
+        const selectedBlogTemplate = blogTemplateSelect.value || "classic";
+        const selectedCarouselTemplate = carouselTemplateSelect.value || "classic";
+        const imageMethodRadio = document.querySelector('input[name="image_method"]:checked');
+        const selectedImageMethod = imageMethodRadio ? imageMethodRadio.value : "code_rendered";
+
+        if (activeTab === "tab-text") {
+            const textVal = sourceText.value.trim();
+            if (!textVal) {
+                alert("Please enter text content.");
+                return;
+            }
+            await submitJsonJob("text", textVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod);
+        } else if (activeTab === "tab-topic") {
+            const topicVal = sourceTopic.value.trim();
+            if (!topicVal) {
+                alert("Please enter a topic.");
+                return;
+            }
+            await submitJsonJob("topic", topicVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod);
+        } else if (activeTab === "tab-file") {
+            if (!sourceFile.files || sourceFile.files.length === 0) {
+                alert("Please select a file to upload.");
+                return;
+            }
+            await submitFileJob(sourceFile.files[0], checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod);
+        }
+    });
+
+    async function submitJsonJob(kind, val, formats, blogTemplate, carouselTemplate, imageMethod) {
+        const payload = {
+            source_kind: kind,
+            source_value: val,
+            options: {
+                formats: formats,
+                templates: { blog: blogTemplate, carousel: carouselTemplate },
+                image_method: imageMethod || "code_rendered"
+            }
+        };
+
+        try {
+            const res = await fetch("/api/jobs", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+
+            if (res.ok) {
+                if (kind === "text") sourceText.value = "";
+                if (kind === "topic") sourceTopic.value = "";
+                await loadJobs();
+            } else {
+                const errData = await res.json().catch(() => ({}));
+                alert(`Error creating job: ${errData.detail || res.statusText}`);
+            }
+        } catch (err) {
+            alert("Network error creating job.");
+        }
+    }
+
+    async function submitFileJob(file, formats, blogTemplate, carouselTemplate, imageMethod) {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("formats", JSON.stringify(formats));
+        formData.append("blog_template", blogTemplate);
+        formData.append("carousel_template", carouselTemplate);
+        formData.append("image_method", imageMethod || "code_rendered");
+
+        try {
+            const res = await fetch("/api/jobs/upload", {
+                method: "POST",
+                body: formData
+            });
+
+            if (res.ok) {
+                sourceFile.value = "";
+                await loadJobs();
+            } else {
+                const errData = await res.json().catch(() => ({}));
+                alert(`Error uploading file: ${errData.detail || res.statusText}`);
+            }
+        } catch (err) {
+            alert("Network error uploading file.");
+        }
+    }
+
+    // Schedule navigation and handlers
+    const navNewJob = document.getElementById("nav-new-job");
+    const navHistory = document.getElementById("nav-history");
+    const navSchedule = document.getElementById("nav-schedule");
+    const navSettings = document.getElementById("nav-settings");
+    const newJobSection = document.getElementById("new-job-section");
+    const historySection = document.getElementById("history-section");
+    const scheduleSection = document.getElementById("schedule-section");
+    const settingsSection = document.getElementById("settings-section");
+    const scheduleForm = document.getElementById("schedule-form");
+    const scheduleContentSelect = document.getElementById("schedule-content-select");
+    const scheduleTimeInput = document.getElementById("schedule-time");
+    const scheduleTbody = document.getElementById("schedule-tbody");
+    const scheduleCounter = document.getElementById("schedule-counter");
+    const settingsForm = document.getElementById("settings-form");
+    const settingsAlert = document.getElementById("settings-alert");
+
+    function setActiveNav(navEl) {
+        document.querySelectorAll(".nav-links .nav-item").forEach(n => n.classList.remove("active"));
+        if (navEl) navEl.classList.add("active");
+    }
+
+    if (navNewJob && navHistory && navSchedule) {
+        navNewJob.addEventListener("click", (e) => {
+            e.preventDefault();
+            setActiveNav(navNewJob);
+            newJobSection.style.display = "block";
+            historySection.style.display = "block";
+            scheduleSection.style.display = "none";
+            if (settingsSection) settingsSection.style.display = "none";
+        });
+
+        navHistory.addEventListener("click", (e) => {
+            e.preventDefault();
+            setActiveNav(navHistory);
+            newJobSection.style.display = "block";
+            historySection.style.display = "block";
+            scheduleSection.style.display = "none";
+            if (settingsSection) settingsSection.style.display = "none";
+            historySection.scrollIntoView({ behavior: "smooth" });
+        });
+
+        navSchedule.addEventListener("click", async (e) => {
+            e.preventDefault();
+            setActiveNav(navSchedule);
+            newJobSection.style.display = "none";
+            historySection.style.display = "none";
+            if (settingsSection) settingsSection.style.display = "none";
+            if (resultSection) resultSection.classList.add("hidden");
+            scheduleSection.style.display = "block";
+            await loadScheduleContent();
+            await loadSchedules();
+        });
+
+        if (navSettings) {
+            navSettings.addEventListener("click", async (e) => {
+                e.preventDefault();
+                setActiveNav(navSettings);
+                newJobSection.style.display = "none";
+                historySection.style.display = "none";
+                scheduleSection.style.display = "none";
+                if (resultSection) resultSection.classList.add("hidden");
+                if (settingsSection) settingsSection.style.display = "block";
+                await loadSettings();
+            });
+        }
+    }
+
+    async function loadScheduleContent() {
+        if (!scheduleContentSelect) return;
+        try {
+            const res = await fetch("/api/content");
+            if (res.ok) {
+                const data = await res.json();
+                const items = data.items || [];
+                if (items.length === 0) {
+                    scheduleContentSelect.innerHTML = `<option value="">-- No generated content found --</option>`;
+                } else {
+                    scheduleContentSelect.innerHTML = `<option value="">-- Choose generated content (${items.length} available) --</option>` +
+                        items.map(item => `<option value="${item.id}">[${item.format.toUpperCase()}] ${item.title}</option>`).join("");
+                }
+            }
+        } catch (err) {
+            console.error("Failed to load schedule content items", err);
+        }
+    }
+
+    async function loadSchedules() {
+        if (!scheduleTbody || scheduleSection.style.display === "none") return;
+        try {
+            const res = await fetch("/api/schedule");
+            if (res.ok) {
+                const data = await res.json();
+                const posts = data.posts || [];
+                if (scheduleCounter) scheduleCounter.textContent = `${posts.length} post${posts.length === 1 ? '' : 's'}`;
+
+                if (posts.length === 0) {
+                    scheduleTbody.innerHTML = `<tr><td colspan="6" class="empty-state">No scheduled posts yet.</td></tr>`;
+                    return;
+                }
+
+                scheduleTbody.innerHTML = posts.map(p => {
+                    let statusBadge = `<span class="badge">${p.status}</span>`;
+                    if (p.status === "posted") statusBadge = `<span class="badge" style="background:#059669;color:#fff;">posted</span>`;
+                    if (p.status === "failed") statusBadge = `<span class="badge" style="background:#dc2626;color:#fff;">failed</span>`;
+                    if (p.status === "pending") statusBadge = `<span class="badge" style="background:#d97706;color:#fff;">pending</span>`;
+
+                    let resultCell = "-";
+                    if (p.post_url) {
+                        resultCell = `<a href="${p.post_url}" target="_blank" style="color:#0284c7;text-decoration:underline;">View Post</a>`;
+                    } else if (p.error) {
+                        resultCell = `<span style="color:#dc2626;font-size:0.85rem;" title="${p.error}">${p.error.slice(0, 50)}...</span>`;
+                    }
+
+                    return `
+                        <tr>
+                            <td>${new Date(p.created_at).toLocaleString()}</td>
+                            <td style="text-transform: capitalize; font-weight: 600;">${p.platform}</td>
+                            <td>${new Date(p.scheduled_at).toLocaleString()}</td>
+                            <td>${statusBadge}</td>
+                            <td>${p.attempts} / 3</td>
+                            <td>${resultCell}</td>
+                        </tr>
+                    `;
+                }).join("");
+            }
+        } catch (err) {
+            console.error("Failed to load schedules", err);
+        }
+    }
+
+    if (scheduleForm) {
+        scheduleForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const contentId = scheduleContentSelect.value;
+            if (!contentId) {
+                alert("Please select a content item to schedule.");
+                return;
+            }
+
+            const checkedPlatforms = Array.from(
+                document.querySelectorAll('input[name="schedule_platform"]:checked')
+            ).map(cb => cb.value);
+
+            if (checkedPlatforms.length === 0) {
+                alert("Please select at least one platform.");
+                return;
+            }
+
+            const rawTime = scheduleTimeInput.value;
+            if (!rawTime) {
+                alert("Please select a publish time.");
+                return;
+            }
+
+            const scheduledAtIso = new Date(rawTime).toISOString();
+
+            try {
+                const res = await fetch("/api/schedule", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        content_id: contentId,
+                        platforms: checkedPlatforms,
+                        scheduled_at: scheduledAtIso,
+                    })
+                });
+
+                if (res.ok) {
+                    alert("Content successfully scheduled!");
+                    await loadSchedules();
+                } else {
+                    const errData = await res.json().catch(() => ({}));
+                    alert(`Error scheduling: ${errData.detail || res.statusText}`);
+                }
+            } catch (err) {
+                alert("Network error scheduling post.");
+            }
+        });
+    }
+
+    // Action handlers (Delete and View)
+    jobsTbody.addEventListener("click", async (e) => {
+        if (e.target.classList.contains("delete-btn")) {
+            const jobId = e.target.getAttribute("data-id");
+            if (!jobId) return;
+            try {
+                const res = await fetch(`/api/jobs/${jobId}`, { method: "DELETE" });
+                if (res.ok) {
+                    if (resultTitle.textContent.includes(jobId.substring(0, 8))) {
+                        resultSection.classList.add("hidden");
+                    }
+                    await loadJobs();
+                }
+            } catch (err) {
+                console.error("Failed to delete job", err);
+            }
+        } else if (e.target.classList.contains("view-btn")) {
+            const jobId = e.target.getAttribute("data-id");
+            if (jobId) {
+                await viewJobContent(jobId);
+            }
+        } else if (e.target.classList.contains("retry-btn")) {
+            const jobId = e.target.getAttribute("data-job-id");
+            const fmt = e.target.getAttribute("data-format");
+            if (!jobId || !fmt) return;
+
+            e.target.disabled = true;
+            e.target.textContent = "Retrying...";
+            try {
+                const res = await fetch(`/api/jobs/${jobId}/retry`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ format: fmt })
+                });
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    alert(`Retry failed: ${err.detail || res.statusText}`);
+                }
+                await loadJobs();
+                await loadStats();
+            } catch (err) {
+                alert("Network error retrying format");
+            }
+        }
+    });
+
+    async function loadStats() {
+        try {
+            const res = await fetch("/api/stats");
+            if (!res.ok) return;
+            const data = await res.json();
+
+            const jobs = data.jobs || {};
+            const formats = data.formats || {};
+            const posts = data.posts || {};
+            const errors = data.recent_errors || [];
+
+            const statJobs = document.getElementById("stat-jobs");
+            const statJobsSub = document.getElementById("stat-jobs-sub");
+            if (statJobs) statJobs.textContent = jobs.total || 0;
+            if (statJobsSub) statJobsSub.textContent = `${jobs.complete || 0} complete | ${jobs.error || 0} error`;
+
+            const statFormats = document.getElementById("stat-formats");
+            const statFormatsSub = document.getElementById("stat-formats-sub");
+            const totalFmtComp = (formats.blog?.complete || 0) + (formats.carousel?.complete || 0) + (formats.video?.complete || 0);
+            if (statFormats) statFormats.textContent = totalFmtComp;
+            if (statFormatsSub) statFormatsSub.textContent = `B: ${formats.blog?.complete || 0} | C: ${formats.carousel?.complete || 0} | V: ${formats.video?.complete || 0}`;
+
+            const statPosts = document.getElementById("stat-posts");
+            const statPostsSub = document.getElementById("stat-posts-sub");
+            const totalPosts = (posts.posted || 0) + (posts.pending || 0) + (posts.failed || 0);
+            if (statPosts) statPosts.textContent = totalPosts;
+            if (statPostsSub) statPostsSub.textContent = `${posts.posted || 0} posted | ${posts.pending || 0} pending | ${posts.failed || 0} failed`;
+
+            const statErrors = document.getElementById("stat-errors");
+            const statErrorsSub = document.getElementById("stat-errors-sub");
+            if (statErrors) statErrors.textContent = errors.length;
+            if (statErrorsSub) {
+                if (errors.length > 0) {
+                    statErrorsSub.textContent = `Latest: ${errors[0].message.slice(0, 30)}...`;
+                } else {
+                    statErrorsSub.textContent = "No recent errors";
+                }
+            }
+        } catch (err) {
+            console.error("Failed to load stats", err);
+        }
+    }
+
+    async function loadSettings() {
+        try {
+            const res = await fetch("/api/settings");
+            if (!res.ok) return;
+            const data = await res.json();
+
+            const brandName = document.getElementById("setting-brand-name");
+            const brandHandle = document.getElementById("setting-brand-handle");
+            const brandHashtags = document.getElementById("setting-brand-hashtags");
+            const defaultBlog = document.getElementById("setting-default-blog");
+            const defaultCarousel = document.getElementById("setting-default-carousel");
+            const defaultVideo = document.getElementById("setting-default-video");
+            const defaultImageMethod = document.getElementById("setting-default-image-method");
+
+            if (brandName) brandName.value = data.brand_name || "";
+            if (brandHandle) brandHandle.value = data.brand_handle || "";
+            if (brandHashtags) brandHashtags.value = data.brand_hashtags || "";
+            if (defaultBlog) defaultBlog.value = data.default_template_blog || "classic";
+            if (defaultCarousel) defaultCarousel.value = data.default_template_carousel || "classic";
+            if (defaultVideo) defaultVideo.value = data.default_template_video || "explainer";
+            if (defaultImageMethod) defaultImageMethod.value = data.default_image_method || "code_rendered";
+
+            // Preload into New Job form defaults
+            if (blogTemplateSelect && data.default_template_blog) {
+                blogTemplateSelect.value = data.default_template_blog;
+            }
+            if (carouselTemplateSelect && data.default_template_carousel) {
+                carouselTemplateSelect.value = data.default_template_carousel;
+            }
+            if (videoTemplateSelect && data.default_template_video) {
+                videoTemplateSelect.value = data.default_template_video;
+            }
+            if (data.default_image_method) {
+                const imgRadio = document.querySelector(`input[name="image_method"][value="${data.default_image_method}"]`);
+                if (imgRadio) imgRadio.checked = true;
+            }
+        } catch (err) {
+            console.error("Failed to load settings", err);
+        }
+    }
+
+    if (settingsForm) {
+        settingsForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const payload = {
+                brand_name: document.getElementById("setting-brand-name")?.value || "",
+                brand_handle: document.getElementById("setting-brand-handle")?.value || "",
+                brand_hashtags: document.getElementById("setting-brand-hashtags")?.value || "",
+                default_template_blog: document.getElementById("setting-default-blog")?.value || "classic",
+                default_template_carousel: document.getElementById("setting-default-carousel")?.value || "classic",
+                default_template_video: document.getElementById("setting-default-video")?.value || "explainer",
+                default_image_method: document.getElementById("setting-default-image-method")?.value || "code_rendered",
+            };
+
+            try {
+                const res = await fetch("/api/settings", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                if (res.ok) {
+                    if (settingsAlert) {
+                        settingsAlert.style.display = "block";
+                        settingsAlert.style.background = "#dcfce7";
+                        settingsAlert.style.color = "#15803d";
+                        settingsAlert.style.border = "1px solid #86efac";
+                        settingsAlert.textContent = "Settings saved successfully!";
+                        setTimeout(() => { settingsAlert.style.display = "none"; }, 4000);
+                    }
+                    await loadSettings();
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    alert(`Error saving settings: ${err.detail || res.statusText}`);
+                }
+            } catch (err) {
+                alert("Network error saving settings.");
+            }
+        });
+    }
+
+    loadTemplates();
+    loadJobs();
+    loadStats();
+    loadSettings();
+    setInterval(loadJobs, 2000);
+    setInterval(loadSchedules, 5000);
+    setInterval(loadStats, 5000);
+});

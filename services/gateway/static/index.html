@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Autumn - Content Pipeline</title>
+    <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+    <div class="app-layout">
+        <header class="app-header">
+            <div class="header-brand">
+                <span class="logo-dot"></span>
+                <h1>Autumn</h1>
+            </div>
+            <nav class="nav-links">
+                <a href="#new-job" class="nav-item active" id="nav-new-job">New Job</a>
+                <a href="#history" class="nav-item" id="nav-history">History</a>
+                <a href="#schedule" class="nav-item" id="nav-schedule">Schedule</a>
+                <a href="#settings" class="nav-item" id="nav-settings">Settings</a>
+            </nav>
+        </header>
+
+        <main class="app-content">
+            <!-- New Job Section -->
+            <section id="new-job-section" class="card">
+                <div class="card-header">
+                    <h2>Create New Job</h2>
+                    <p class="subtitle">Turn raw input into structured blog, carousel, and video content.</p>
+                </div>
+
+                <!-- Input Tabs -->
+                <div class="tabs-nav">
+                    <button type="button" class="tab-btn active" data-tab="tab-text">Paste text</button>
+                    <button type="button" class="tab-btn" data-tab="tab-file">Upload file</button>
+                    <button type="button" class="tab-btn" data-tab="tab-topic">Topic</button>
+                </div>
+
+                <form id="job-form">
+                    <!-- Tab 1: Paste Text -->
+                    <div id="tab-text" class="tab-pane active">
+                        <div class="form-group">
+                            <label for="source-text">Source Content</label>
+                            <textarea id="source-text" rows="5" placeholder="Paste article draft, ideas, or transcript text..."></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: Upload File -->
+                    <div id="tab-file" class="tab-pane">
+                        <div class="form-group">
+                            <label for="source-file">Select Media or Transcript File (Max 200MB)</label>
+                            <input type="file" id="source-file" accept=".txt,.srt,.vtt,.mp4,.mov,.wav,.mp3">
+                            <p class="input-hint">Supported: .txt, .srt, .vtt, .mp4, .mov, .wav, .mp3</p>
+                        </div>
+                    </div>
+
+                    <!-- Tab 3: Topic -->
+                    <div id="tab-topic" class="tab-pane">
+                        <div class="form-group">
+                            <label for="source-topic">Topic or Search Query</label>
+                            <input type="text" id="source-topic" class="text-input" placeholder="e.g. Agentic AI workflows in 2026">
+                        </div>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group flex-1">
+                            <label>Output Formats</label>
+                            <div class="checkbox-group">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" name="format" value="blog" checked>
+                                    <span>Blog Post</span>
+                                </label>
+                                <label class="checkbox-label">
+                                    <input type="checkbox" name="format" value="carousel" checked>
+                                    <span>Carousel</span>
+                                </label>
+                                <label class="checkbox-label">
+                                    <input type="checkbox" name="format" value="video" checked>
+                                    <span>Video</span>
+                                </label>
+                            </div>
+                        </div>
+
+                    <div class="form-row">
+                        <div class="form-group flex-1">
+                            <label for="blog-template-select">Blog Template</label>
+                            <select id="blog-template-select" class="text-input">
+                                <option value="classic">Classic Article</option>
+                                <option value="how_to">How To Guide</option>
+                                <option value="listicle">Listicle</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group flex-1">
+                            <label for="carousel-template-select">Carousel Template</label>
+                            <select id="carousel-template-select" class="text-input">
+                                <option value="classic">Classic Carousel</option>
+                                <option value="listicle">Numbered List</option>
+                                <option value="story">Story Arc</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group flex-1">
+                            <label for="video-template-select">Video Template</label>
+                            <select id="video-template-select" class="text-input">
+                                <option value="explainer">Explainer Video</option>
+                                <option value="tips">Numbered Tips</option>
+                                <option value="story">Story Video</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Image Rendering Method</label>
+                        <div class="checkbox-group">
+                            <label class="checkbox-label">
+                                <input type="radio" name="image_method" value="code_rendered" checked>
+                                <span>Code-rendered (Offline, Fast)</span>
+                            </label>
+                            <label class="checkbox-label">
+                                <input type="radio" name="image_method" value="ai">
+                                <span>Free AI Generated (Pollinations)</span>
+                            </label>
+                        </div>
+                    </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" id="start-btn" class="btn btn-primary">Start Job</button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Result Viewer (Shows generated content) -->
+            <section id="result-section" class="card hidden">
+                <div class="card-header flex-between">
+                    <div>
+                        <h2 id="result-title">Job Result</h2>
+                        <p id="result-subtitle" class="subtitle">Generated Assets</p>
+                    </div>
+                    <button type="button" id="close-result-btn" class="btn btn-secondary">Close Viewer</button>
+                </div>
+                <div id="result-body" class="result-container">
+                    <!-- Populated dynamically -->
+                </div>
+            </section>
+
+            <!-- History Section -->
+            <section id="history-section" class="card">
+                <div class="card-header flex-between">
+                    <h2>Job History</h2>
+                    <span id="history-counter" class="badge">0 jobs</span>
+                </div>
+
+                <!-- Stats Dashboard Header -->
+                <div id="stats-header" class="stats-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; padding: 1rem; background: #f8fafc; border-radius: 8px; border: 1px solid #e2e8f0;">
+                    <div class="stat-card">
+                        <div class="stat-label" style="font-size: 0.8rem; color: #64748b; font-weight: 600; text-transform: uppercase;">Total Jobs</div>
+                        <div id="stat-jobs" style="font-size: 1.4rem; font-weight: 700; color: #0f172a;">0</div>
+                        <div id="stat-jobs-sub" style="font-size: 0.75rem; color: #64748b;">0 complete | 0 error</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label" style="font-size: 0.8rem; color: #64748b; font-weight: 600; text-transform: uppercase;">Formats Complete</div>
+                        <div id="stat-formats" style="font-size: 1.4rem; font-weight: 700; color: #0f172a;">0</div>
+                        <div id="stat-formats-sub" style="font-size: 0.75rem; color: #64748b;">B: 0 | C: 0 | V: 0</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label" style="font-size: 0.8rem; color: #64748b; font-weight: 600; text-transform: uppercase;">Dispatched Posts</div>
+                        <div id="stat-posts" style="font-size: 1.4rem; font-weight: 700; color: #0f172a;">0</div>
+                        <div id="stat-posts-sub" style="font-size: 0.75rem; color: #64748b;">0 posted | 0 pending | 0 failed</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-label" style="font-size: 0.8rem; color: #64748b; font-weight: 600; text-transform: uppercase;">Recent Errors</div>
+                        <div id="stat-errors" style="font-size: 1.4rem; font-weight: 700; color: #dc2626;">0</div>
+                        <div id="stat-errors-sub" style="font-size: 0.75rem; color: #dc2626;">logged errors</div>
+                    </div>
+                </div>
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Created</th>
+                                <th>Kind</th>
+                                <th>Source</th>
+                                <th>Status</th>
+                                <th>Formats</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="jobs-tbody">
+                            <tr>
+                                <td colspan="6" class="empty-state">No jobs found. Create one above to get started.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+            <!-- Schedule Section -->
+            <section id="schedule-section" class="card" style="display: none;">
+                <div class="card-header">
+                    <h2>Schedule Content</h2>
+                    <p class="subtitle">Pick generated content, choose target platforms, and set a publish time.</p>
+                </div>
+
+                <form id="schedule-form">
+                    <div class="form-group">
+                        <label for="schedule-content-select">Select Content Item</label>
+                        <select id="schedule-content-select" class="text-input" required>
+                            <option value="">-- Choose generated content --</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Target Platforms</label>
+                        <div class="checkbox-group">
+                            <label><input type="checkbox" name="schedule_platform" value="mastodon" checked> Mastodon</label>
+                            <label><input type="checkbox" name="schedule_platform" value="x"> X (Twitter)</label>
+                            <label><input type="checkbox" name="schedule_platform" value="linkedin"> LinkedIn</label>
+                            <label><input type="checkbox" name="schedule_platform" value="facebook"> Facebook</label>
+                            <label><input type="checkbox" name="schedule_platform" value="instagram"> Instagram</label>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="schedule-time">Publish Time (Local Time)</label>
+                        <input type="datetime-local" id="schedule-time" class="text-input" required>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" id="schedule-submit-btn" class="btn btn-primary">Schedule Post</button>
+                    </div>
+                </form>
+
+                <div class="card-header flex-between" style="margin-top: 2rem;">
+                    <h3>Scheduled & Past Dispatches</h3>
+                    <span id="schedule-counter" class="badge">0 posts</span>
+                </div>
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Created</th>
+                                <th>Platform</th>
+                                <th>Scheduled Time</th>
+                                <th>Status</th>
+                                <th>Attempts</th>
+                                <th>Result / Error</th>
+                            </tr>
+                        </thead>
+                        <tbody id="schedule-tbody">
+                            <tr>
+                                <td colspan="6" class="empty-state">No scheduled posts yet.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- Settings Section -->
+            <section id="settings-section" class="card" style="display: none;">
+                <div class="card-header">
+                    <h2>Brand & Pipeline Settings</h2>
+                    <p class="subtitle">Customize your brand identity and set pipeline defaults for new generation jobs.</p>
+                </div>
+
+                <div id="settings-alert" style="display: none; padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1.5rem; font-size: 0.9rem;"></div>
+
+                <form id="settings-form">
+                    <h3 style="margin-bottom: 1rem; font-size: 1.1rem; color: #1e293b;">Brand Block</h3>
+                    <div class="form-group">
+                        <label for="setting-brand-name">Brand Name</label>
+                        <input type="text" id="setting-brand-name" class="text-input" placeholder="e.g. Autumn AI">
+                        <p class="input-hint">Displayed on rendered carousel slides.</p>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="setting-brand-handle">Social Handle</label>
+                        <input type="text" id="setting-brand-handle" class="text-input" placeholder="e.g. @autumn_ai">
+                        <p class="input-hint">Displayed on slide footers (leave blank to omit).</p>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="setting-brand-hashtags">Default Hashtags</label>
+                        <input type="text" id="setting-brand-hashtags" class="text-input" placeholder="e.g. #AI #ContentMarketing #Automation">
+                    </div>
+
+                    <h3 style="margin-top: 2rem; margin-bottom: 1rem; font-size: 1.1rem; color: #1e293b;">New Job Defaults</h3>
+                    <div class="form-group">
+                        <label for="setting-default-blog">Default Blog Template</label>
+                        <select id="setting-default-blog" class="text-input">
+                            <option value="classic">Classic Article</option>
+                            <option value="how_to">How-To Guide</option>
+                            <option value="listicle">Listicle</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="setting-default-carousel">Default Carousel Template</label>
+                        <select id="setting-default-carousel" class="text-input">
+                            <option value="classic">Classic 5-10 Slide Deck</option>
+                            <option value="listicle">Numbered List Deck</option>
+                            <option value="story">Narrative Story Deck</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="setting-default-video">Default Video Template</label>
+                        <select id="setting-default-video" class="text-input">
+                            <option value="explainer">Explainer Video</option>
+                            <option value="tips">Numbered Tips Video</option>
+                            <option value="story">Narrative Story Video</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="setting-default-image-method">Default Image Rendering Method</label>
+                        <select id="setting-default-image-method" class="text-input">
+                            <option value="code_rendered">Code-rendered (Pillow, offline & instant)</option>
+                            <option value="ai">AI Generated (Pollinations AI, free tier)</option>
+                        </select>
+                    </div>
+
+                    <div class="form-actions" style="margin-top: 1.5rem;">
+                        <button type="submit" id="save-settings-btn" class="btn btn-primary">Save Settings</button>
+                    </div>
+                </form>
+            </section>
+        </main>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+</html>

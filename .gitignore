@@ -1,0 +1,25 @@
+# Virtual environment
+.venv/
+venv/
+ENV/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Pytest & test cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment variables & secrets
+.env
+
+# Process IDs
+.pids
+
+# Runtime data & SQLite databases
+data/
+*.sqlite3
+*.db
