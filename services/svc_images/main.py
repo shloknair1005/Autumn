@@ -2,13 +2,14 @@
 
 import json
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel, Field
 
 from shared.config import DATA_DIR
 from shared.queries_content import append_content_files, get_content
 from services.svc_images.ai import render_deck_ai
+from services.svc_images.infographics import render_infographic
 from services.svc_images.render import render_deck_code, render_video_frame
 
 app = FastAPI(title="svc-images")
@@ -27,6 +28,17 @@ class FrameRequest(BaseModel):
     narration: str
 
 
+class InfographicRequest(BaseModel):
+    job_id: str
+    index: int = 1
+    type: str = Field(default="takeaway", description="stats | process | comparison | takeaway")
+    title: str
+    caption: Optional[str] = ""
+    items: Optional[List[Dict[str, Any]]] = None
+    template: Optional[str] = "classic"
+    method: Optional[str] = "code_rendered"
+
+
 @app.get("/health")
 def health():
     return {"service": "svc-images", "ok": True}
@@ -41,6 +53,38 @@ def frame_endpoint(req: FrameRequest):
         narration=req.narration,
     )
     return {"frame_path": frame_path}
+
+
+@app.post("/infographic")
+def infographic_endpoint(req: InfographicRequest):
+    req_type = (req.type or "takeaway").lower().strip()
+    if req_type not in ["stats", "process", "comparison", "takeaway"]:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid infographic type '{req.type}'. Must be one of: stats, process, comparison, takeaway.",
+        )
+
+    try:
+        path = render_infographic(
+            job_id=req.job_id,
+            index=req.index,
+            infog_type=req_type,
+            title=req.title,
+            caption=req.caption or "",
+            items=req.items,
+            template=req.template or "classic",
+            method=req.method or "code_rendered",
+        )
+        return {
+            "infographic_path": path,
+            "type": req_type,
+            "index": req.index,
+        }
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Infographic rendering failed: {str(e)}",
+        )
 
 
 @app.post("/render")
