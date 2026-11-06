@@ -50,7 +50,7 @@ if (Test-Path $PidFile) {
 
 # 6. Start each service
 $Pids = @()
-Write-Host "Starting 8 microservices..." -ForegroundColor Cyan
+Write-Host "Starting 9 microservices..." -ForegroundColor Cyan
 
 foreach ($svc in $Services) {
     $proc = Start-Process -FilePath $VenvPython -ArgumentList "-m", "uvicorn", $svc.Module, "--port", $svc.Port, "--host", "127.0.0.1" -PassThru -WindowStyle Hidden
@@ -60,7 +60,7 @@ foreach ($svc in $Services) {
 
 $Pids | Set-Content $PidFile
 
-Write-Host "All 8 services started! Gateway available at: http://127.0.0.1:8000" -ForegroundColor Green
+Write-Host "All 9 services started! Gateway available at: http://127.0.0.1:8000" -ForegroundColor Green
 Write-Host "Run .\stop.ps1 to stop all services." -ForegroundColor DarkGray
 
 if ($NoWait) {
