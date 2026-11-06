@@ -55,13 +55,15 @@ class HowToTemplate:
             md_lines.append(f"{s.get('content', '')}\n")
             for ig in rendered_infographics:
                 if ig.get("section_target") == idx:
-                    md_lines.append(f"\n![Infographic: {ig.get('title')}]({ig.get('filename')})\n")
+                    img_src = ig.get("data_uri") or ig.get("filename")
+                    md_lines.append(f"\n![Infographic: {ig.get('title')}]({img_src})\n")
                     if ig.get("caption"):
                         md_lines.append(f"*{ig.get('caption')}*\n")
 
         for ig in rendered_infographics:
             if ig.get("section_target") not in range(len(sections)):
-                md_lines.append(f"\n![Infographic: {ig.get('title')}]({ig.get('filename')})\n")
+                img_src = ig.get("data_uri") or ig.get("filename")
+                md_lines.append(f"\n![Infographic: {ig.get('title')}]({img_src})\n")
                 if ig.get("caption"):
                     md_lines.append(f"*{ig.get('caption')}*\n")
 
@@ -76,12 +78,12 @@ class HowToTemplate:
             sec_html = f"<section><h3>{h}</h3><p>{c}</p>"
             for ig in rendered_infographics:
                 if ig.get("section_target") == idx:
-                    fname = html.escape(ig.get("filename", ""))
+                    img_src = ig.get("data_uri") or html.escape(ig.get("filename", ""))
                     ititle = html.escape(ig.get("title", "Infographic"))
                     icap = html.escape(ig.get("caption", ""))
                     sec_html += (
                         f'<figure class="blog-infographic" style="margin: 28px 0; text-align: center;">'
-                        f'<img src="{fname}" alt="{ititle}" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);" loading="lazy">'
+                        f'<img src="{img_src}" alt="{ititle}" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);" loading="lazy">'
                         f'<figcaption style="font-size: 0.9rem; color: #64748b; margin-top: 8px;"><strong style="color: #0284c7;">Infographic:</strong> {icap or ititle}</figcaption>'
                         f'</figure>'
                     )
@@ -90,12 +92,12 @@ class HowToTemplate:
 
         for ig in rendered_infographics:
             if ig.get("section_target") not in range(len(sections)):
-                fname = html.escape(ig.get("filename", ""))
+                img_src = ig.get("data_uri") or html.escape(ig.get("filename", ""))
                 ititle = html.escape(ig.get("title", "Infographic"))
                 icap = html.escape(ig.get("caption", ""))
                 html_sections.append(
                     f'<figure class="blog-infographic" style="margin: 28px 0; text-align: center;">'
-                    f'<img src="{fname}" alt="{ititle}" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);" loading="lazy">'
+                    f'<img src="{img_src}" alt="{ititle}" style="max-width: 100%; height: auto; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);" loading="lazy">'
                     f'<figcaption style="font-size: 0.9rem; color: #64748b; margin-top: 8px;"><strong style="color: #0284c7;">Infographic:</strong> {icap or ititle}</figcaption>'
                     f'</figure>'
                 )

@@ -1,5 +1,6 @@
 """Blog generation pipeline."""
 
+import base64
 import json
 import logging
 import re
@@ -106,9 +107,13 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
                         path_str = resp.json().get("infographic_path")
                         p = Path(path_str)
                         if p.exists():
+                            b64_str = base64.b64encode(p.read_bytes()).decode("ascii")
+                            data_uri = f"data:image/png;base64,{b64_str}"
                             rendered_infographics.append({
                                 "filename": p.name,
                                 "full_path": str(p.resolve()),
+                                "data_uri": data_uri,
+                                "ref_id": f"infographic_{idx}",
                                 "title": spec.get("title", f"Infographic {idx}"),
                                 "caption": spec.get("caption", ""),
                                 "section_target": spec.get("section_target", idx - 1),

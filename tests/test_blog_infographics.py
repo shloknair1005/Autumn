@@ -69,11 +69,11 @@ def test_blog_pipeline_embeds_infographics_and_files(mock_post, mock_generate):
     assert any("infographic_01.png" in f for f in result["files"])
 
     md_content = (job_dir / "blog.md").read_text(encoding="utf-8")
-    assert "![Infographic: Manual vs Automated](infographic_01.png)" in md_content
+    assert "![Infographic: Manual vs Automated](data:image/png;base64," in md_content
 
     html_content = (job_dir / "blog.html").read_text(encoding="utf-8")
     assert '<figure class="blog-infographic"' in html_content
-    assert 'src="infographic_01.png"' in html_content
+    assert 'src="data:image/png;base64,' in html_content
 
 
 @patch("services.svc_blog.pipeline.generate")
