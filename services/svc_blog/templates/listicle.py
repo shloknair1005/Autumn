@@ -23,7 +23,12 @@ class ListicleTemplate:
             "Do not include markdown code block quotes around the JSON."
         )
         instructions = template_body or "Write a listicle highlighting the top insights or tactics."
-        user = f"{instructions}\n\nSource transcript:\n{transcript}"
+        user = (
+            f"{instructions}\n\n"
+            f"SOURCE MATERIAL / TOPIC:\n{transcript}\n\n"
+            f"IMPORTANT: Deeply explore and write comprehensively about the subject above. "
+            f"Do NOT meta-comment on the source material or mention transcripts; directly produce the requested listicle on this topic."
+        )
         return system, user
 
     def render(self, draft: Dict[str, Any]) -> Dict[str, str]:

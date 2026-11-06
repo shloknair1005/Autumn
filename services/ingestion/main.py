@@ -39,11 +39,16 @@ def ingest(req: IngestRequest):
             sources = []
         elif kind == "topic":
             res = search(val)
-            transcript = res.get("text", "")
+            transcript = (res.get("text") or "").strip()
             sources = res.get("sources", [])
+            if not transcript:
+                transcript = f"Topic overview and analysis: {val.strip()}"
         else:
             transcript = parse_text(val)
             sources = []
+
+        if not transcript.strip() and val.strip():
+            transcript = f"Content briefing: {val.strip()}"
 
         update_job_transcript(req.job_id, transcript, sources)
         return {"job_id": req.job_id, "transcript": transcript, "sources": sources}

@@ -31,6 +31,12 @@ def run_carousel_pipeline(
     opts: Dict[str, Any] = None,
 ) -> Dict[str, Any]:
     """Execute carousel generation pipeline, validate slides, and write carousel.json."""
+    if not (transcript or "").strip():
+        from shared.queries_jobs import get_job
+        job = get_job(job_id)
+        if job and job.get("source_value"):
+            transcript = job["source_value"].strip()
+
     template_row = get_template(template_id, format_type="carousel")
     if not template_row:
         raise ValueError(f"Unknown carousel template: '{template_id}'")

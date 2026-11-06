@@ -47,6 +47,10 @@ def run_format(job_id: str, format_name: str) -> bool:
 
     delete_format_content(job_id, format_name)
 
+    transcript = (job.get("transcript") or "").strip()
+    if not transcript:
+        transcript = (job.get("source_value") or "").strip()
+
     if format_name == "blog":
         blog_template = job.get("options", {}).get("templates", {}).get("blog", "classic")
         blog_url = f"http://127.0.0.1:{PORTS['svc_blog']}/render"
@@ -56,7 +60,7 @@ def run_format(job_id: str, format_name: str) -> bool:
                     blog_url,
                     json={
                         "job_id": job_id,
-                        "transcript": job.get("transcript", ""),
+                        "transcript": transcript,
                         "template_id": blog_template,
                         "options": job.get("options", {}),
                     },
@@ -83,7 +87,7 @@ def run_format(job_id: str, format_name: str) -> bool:
                     carousel_url,
                     json={
                         "job_id": job_id,
-                        "transcript": job.get("transcript", ""),
+                        "transcript": transcript,
                         "template_id": carousel_template,
                         "options": job.get("options", {}),
                     },
@@ -131,7 +135,7 @@ def run_format(job_id: str, format_name: str) -> bool:
                     video_url,
                     json={
                         "job_id": job_id,
-                        "transcript": job.get("transcript", ""),
+                        "transcript": transcript,
                         "template_id": video_template,
                         "options": job.get("options", {}),
                     },

@@ -34,6 +34,12 @@ def run_video_pipeline(
     opts: Dict[str, Any] = None,
 ) -> Dict[str, Any]:
     """Execute complete video generation pipeline."""
+    if not (transcript or "").strip():
+        from shared.queries_jobs import get_job
+        job = get_job(job_id)
+        if job and job.get("source_value"):
+            transcript = job["source_value"].strip()
+
     template_row = get_template(template_id, format_type="video")
     if not template_row:
         raise ValueError(f"Unknown video template: '{template_id}'")

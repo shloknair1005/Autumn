@@ -37,7 +37,12 @@ class ExplainerVideoTemplate:
             "Do not include markdown code block formatting."
         )
         instructions = template_body or "Create a 5-8 scene explainer video script."
-        user = f"{instructions}\n\nSource transcript:\n{transcript}"
+        user = (
+            f"{instructions}\n\n"
+            f"SOURCE MATERIAL / TOPIC:\n{transcript}\n\n"
+            f"IMPORTANT: Deeply explore and write video scenes strictly about this subject. "
+            f"Do NOT meta-comment on the source material or mention transcripts; directly produce the requested video scenes on this topic."
+        )
         return system, user
 
     def validate(self, scenes: List[Dict[str, Any]]) -> List[str]:

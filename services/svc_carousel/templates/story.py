@@ -27,7 +27,12 @@ class StoryCarouselTemplate:
             "Do not include markdown code block formatting."
         )
         instructions = template_body or "Create a story arc carousel."
-        user = f"{instructions}\n\nSource transcript:\n{transcript}"
+        user = (
+            f"{instructions}\n\n"
+            f"SOURCE MATERIAL / TOPIC:\n{transcript}\n\n"
+            f"IMPORTANT: Deeply explore and design a compelling carousel deck about this subject. "
+            f"Do NOT meta-comment on the source material or mention transcripts; directly produce the requested slides on this topic."
+        )
         return system, user
 
     def validate(self, deck: Dict[str, Any]) -> List[str]:

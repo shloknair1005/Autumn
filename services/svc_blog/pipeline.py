@@ -34,6 +34,12 @@ def _extract_json(text: str) -> Dict[str, Any]:
 
 def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic", opts: Dict[str, Any] = None) -> Dict[str, Any]:
     """Execute blog generation pipeline and save Markdown and HTML files."""
+    if not (transcript or "").strip():
+        from shared.queries_jobs import get_job
+        job = get_job(job_id)
+        if job and job.get("source_value"):
+            transcript = job["source_value"].strip()
+
     template_row = get_template(template_id, format_type="blog")
     if not template_row:
         raise ValueError(f"Unknown blog template: '{template_id}'")
