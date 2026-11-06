@@ -1,10 +1,13 @@
 """Blog generation pipeline."""
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Any, Dict
-from shared.config import DATA_DIR
+import httpx
+
+from shared.config import DATA_DIR, PORTS
 from shared import registry
 from shared.llm import generate
 from shared.queries_content import create_content, get_template
@@ -13,6 +16,8 @@ from shared.queries_content import create_content, get_template
 import services.svc_blog.templates.classic  # noqa: F401
 import services.svc_blog.templates.how_to  # noqa: F401
 import services.svc_blog.templates.listicle  # noqa: F401
+
+logger = logging.getLogger("svc_blog.pipeline")
 
 
 def _extract_json(text: str) -> Dict[str, Any]:
@@ -34,6 +39,7 @@ def _extract_json(text: str) -> Dict[str, Any]:
 
 def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic", opts: Dict[str, Any] = None) -> Dict[str, Any]:
     """Execute blog generation pipeline and save Markdown and HTML files."""
+    opts = opts or {}
     if not (transcript or "").strip():
         from shared.queries_jobs import get_job
         job = get_job(job_id)
@@ -47,11 +53,71 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
     strategy = registry.create("blog_template", template_id)
     template_body = template_row.get("body", "")
 
-    system_prompt, user_prompt = strategy.build_prompt(transcript, opts or {}, template_body)
+    system_prompt, user_prompt = strategy.build_prompt(transcript, opts, template_body)
     raw_response = generate(system_prompt, user_prompt)
     draft = _extract_json(raw_response)
 
     title = draft.get("title", "Generated Blog Post")
+    sections = draft.get("sections") or []
+
+    # Infographics processing
+    include_infographics = opts.get("include_infographics", True)
+    rendered_infographics = []
+    infographic_files = []
+
+    if include_infographics:
+        raw_infogs = draft.get("infographics") or []
+
+        # Guarantee at least 1 infographic: fallback synthesis if none returned by LLM
+        if not raw_infogs:
+            sec0 = sections[0].get("heading", "Strategic Focus") if sections else "Key Insight"
+            sec1 = sections[1].get("heading", "Actionable Plan") if len(sections) > 1 else "Execution Approach"
+            sec2 = sections[-1].get("heading", "Future Outlook") if len(sections) > 2 else "Measurable Value"
+            raw_infogs = [{
+                "type": "takeaway",
+                "title": f"Key Insights: {title}",
+                "caption": "Executive overview of core takeaways",
+                "section_target": 0,
+                "items": [
+                    {"label": "Core Premise", "description": sec0},
+                    {"label": "Execution", "description": sec1},
+                    {"label": "Impact", "description": sec2},
+                ],
+            }]
+
+        images_url = f"http://127.0.0.1:{PORTS['svc_images']}/infographic"
+        for idx, spec in enumerate(raw_infogs, start=1):
+            try:
+                with httpx.Client(timeout=15.0) as client:
+                    resp = client.post(
+                        images_url,
+                        json={
+                            "job_id": job_id,
+                            "index": idx,
+                            "type": spec.get("type", "takeaway"),
+                            "title": spec.get("title", f"Infographic {idx}"),
+                            "caption": spec.get("caption", ""),
+                            "items": spec.get("items", []),
+                            "template": template_id,
+                            "method": opts.get("image_method", "code_rendered"),
+                        },
+                    )
+                    if resp.status_code == 200:
+                        path_str = resp.json().get("infographic_path")
+                        p = Path(path_str)
+                        if p.exists():
+                            rendered_infographics.append({
+                                "filename": p.name,
+                                "full_path": str(p.resolve()),
+                                "title": spec.get("title", f"Infographic {idx}"),
+                                "caption": spec.get("caption", ""),
+                                "section_target": spec.get("section_target", idx - 1),
+                            })
+                            infographic_files.append(str(p.resolve()))
+            except Exception as e:
+                logger.warning(f"Infographic rendering request failed (service isolation active): {e}")
+
+    draft["rendered_infographics"] = rendered_infographics
     rendered = strategy.render(draft)
 
     job_dir = DATA_DIR / "jobs" / job_id
@@ -63,7 +129,7 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
     md_path.write_text(rendered["markdown"], encoding="utf-8")
     html_path.write_text(rendered["html"], encoding="utf-8")
 
-    files = [str(md_path.resolve()), str(html_path.resolve())]
+    files = [str(md_path.resolve()), str(html_path.resolve())] + infographic_files
     content_item = create_content(
         job_id=job_id,
         format_type="blog",
@@ -76,4 +142,5 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
         "content_id": content_item["id"],
         "title": title,
         "files": files,
+        "infographics": rendered_infographics,
     }
