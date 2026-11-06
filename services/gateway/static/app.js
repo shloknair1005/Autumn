@@ -149,6 +149,8 @@ document.addEventListener("DOMContentLoaded", () => {
                     let filesHtml = "";
                     let previewContent = "";
                     let previewImageHtml = "";
+                    let slideImages = [];
+                    let videoUrl = "";
 
                     if (item.files && item.files.length > 0) {
                         for (const filePath of item.files) {
@@ -174,11 +176,36 @@ document.addEventListener("DOMContentLoaded", () => {
                                         previewContent = `Deck: ${deck.title || "Untitled"}\nTotal Slides: ${(deck.slides || []).length}\n\n${slidesHtml}`;
                                     }
                                 } catch (e) {}
-                            } else if (filename.endsWith(".png") && !previewImageHtml) {
-                                previewImageHtml = `<div class="image-preview-wrapper"><img src="${viewUrl}" alt="Slide 1 Preview" class="slide-preview-img"></div>`;
-                            } else if (filename.endsWith(".mp4") && !previewImageHtml) {
-                                previewImageHtml = `<div class="video-preview-wrapper"><video controls class="video-preview-player" src="${viewUrl}"></video></div>`;
+                            } else if (filename.endsWith(".png")) {
+                                slideImages.push({ name: filename, url: viewUrl });
+                            } else if (filename.endsWith(".mp4")) {
+                                videoUrl = viewUrl;
                             }
+                        }
+
+                        if (slideImages.length > 0) {
+                            // Sort slide images so slide_01 comes before slide_02
+                            slideImages.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+                            previewImageHtml = `
+                                <div class="carousel-preview-gallery">
+                                    ${slideImages.map((s, idx) => `
+                                        <div class="carousel-slide-thumb">
+                                            <span class="slide-thumb-label">Slide ${idx + 1}</span>
+                                            <a href="${s.url}" target="_blank" title="Click to view full resolution">
+                                                <img src="${s.url}" alt="${escapeHtml(s.name)}" class="slide-preview-img" loading="lazy">
+                                            </a>
+                                        </div>
+                                    `).join("")}
+                                </div>
+                            `;
+                        } else if (videoUrl) {
+                            previewImageHtml = `
+                                <div class="video-preview-wrapper">
+                                    <video controls class="video-preview-player" preload="metadata" playsinline src="${videoUrl}">
+                                        Your browser does not support HTML5 video.
+                                    </video>
+                                </div>
+                            `;
                         }
                     }
 
