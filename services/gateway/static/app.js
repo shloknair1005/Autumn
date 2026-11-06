@@ -150,6 +150,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     let previewContent = "";
                     let previewImageHtml = "";
                     let slideImages = [];
+                    let blogInfographics = [];
                     let videoUrl = "";
 
                     if (item.files && item.files.length > 0) {
@@ -177,13 +178,37 @@ document.addEventListener("DOMContentLoaded", () => {
                                     }
                                 } catch (e) {}
                             } else if (filename.endsWith(".png")) {
-                                slideImages.push({ name: filename, url: viewUrl });
+                                if (filename.startsWith("infographic_") || item.format === "blog") {
+                                    blogInfographics.push({ name: filename, url: viewUrl });
+                                } else {
+                                    slideImages.push({ name: filename, url: viewUrl });
+                                }
                             } else if (filename.endsWith(".mp4")) {
                                 videoUrl = viewUrl;
                             }
                         }
 
-                        if (slideImages.length > 0) {
+                        if (blogInfographics.length > 0) {
+                            blogInfographics.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+                            previewImageHtml = `
+                                <div class="blog-infographics-gallery">
+                                    <div class="infographics-gallery-header">
+                                        <span class="gallery-title">✦ Blog Infographics (${blogInfographics.length})</span>
+                                        <span class="gallery-hint">Embedded inline in post • Click to view high-res</span>
+                                    </div>
+                                    <div class="carousel-preview-gallery">
+                                        ${blogInfographics.map((s, idx) => `
+                                            <div class="carousel-slide-thumb">
+                                                <span class="slide-thumb-label">Infographic ${idx + 1}</span>
+                                                <a href="${s.url}" target="_blank" title="Click to view full resolution">
+                                                    <img src="${s.url}" alt="${escapeHtml(s.name)}" class="slide-preview-img" loading="lazy">
+                                                </a>
+                                            </div>
+                                        `).join("")}
+                                    </div>
+                                </div>
+                            `;
+                        } else if (slideImages.length > 0) {
                             // Sort slide images so slide_01 comes before slide_02
                             slideImages.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
                             previewImageHtml = `
@@ -247,6 +272,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const selectedCarouselTemplate = carouselTemplateSelect.value || "classic";
         const imageMethodRadio = document.querySelector('input[name="image_method"]:checked');
         const selectedImageMethod = imageMethodRadio ? imageMethodRadio.value : "code_rendered";
+        const includeInfogToggle = document.getElementById("include-infographics-toggle");
+        const includeInfographics = includeInfogToggle ? includeInfogToggle.checked : true;
 
         if (activeTab === "tab-text") {
             const textVal = sourceText.value.trim();
@@ -254,31 +281,32 @@ document.addEventListener("DOMContentLoaded", () => {
                 alert("Please enter text content.");
                 return;
             }
-            await submitJsonJob("text", textVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod);
+            await submitJsonJob("text", textVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics);
         } else if (activeTab === "tab-topic") {
             const topicVal = sourceTopic.value.trim();
             if (!topicVal) {
                 alert("Please enter a topic.");
                 return;
             }
-            await submitJsonJob("topic", topicVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod);
+            await submitJsonJob("topic", topicVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics);
         } else if (activeTab === "tab-file") {
             if (!sourceFile.files || sourceFile.files.length === 0) {
                 alert("Please select a file to upload.");
                 return;
             }
-            await submitFileJob(sourceFile.files[0], checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod);
+            await submitFileJob(sourceFile.files[0], checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics);
         }
     });
 
-    async function submitJsonJob(kind, val, formats, blogTemplate, carouselTemplate, imageMethod) {
+    async function submitJsonJob(kind, val, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics) {
         const payload = {
             source_kind: kind,
             source_value: val,
             options: {
                 formats: formats,
                 templates: { blog: blogTemplate, carousel: carouselTemplate },
-                image_method: imageMethod || "code_rendered"
+                image_method: imageMethod || "code_rendered",
+                include_infographics: includeInfographics !== false
             }
         };
 
@@ -302,13 +330,14 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    async function submitFileJob(file, formats, blogTemplate, carouselTemplate, imageMethod) {
+    async function submitFileJob(file, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics) {
         const formData = new FormData();
         formData.append("file", file);
         formData.append("formats", JSON.stringify(formats));
         formData.append("blog_template", blogTemplate);
         formData.append("carousel_template", carouselTemplate);
         formData.append("image_method", imageMethod || "code_rendered");
+        formData.append("include_infographics", includeInfographics !== false ? "true" : "false");
 
         try {
             const res = await fetch("/api/jobs/upload", {

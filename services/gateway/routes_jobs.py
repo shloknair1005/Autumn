@@ -61,9 +61,12 @@ async def api_create_job(payload: CreateJobRequest, background_tasks: Background
         "formats": ["blog", "carousel", "video"],
         "templates": {},
         "image_method": "code_rendered",
+        "include_infographics": True,
     }
     if "formats" not in opts or not opts["formats"]:
         opts["formats"] = ["blog", "carousel", "video"]
+    if "include_infographics" not in opts:
+        opts["include_infographics"] = True
 
     job = create_job(
         source_kind=payload.source_kind,
@@ -81,6 +84,8 @@ async def api_upload_job(
     file: UploadFile = File(...),
     formats: Optional[str] = Form(None),
     blog_template: Optional[str] = Form("classic"),
+    carousel_template: Optional[str] = Form("classic"),
+    include_infographics: Optional[str] = Form("true"),
 ):
     """Upload audio, video, or transcript file and create a job."""
     job_id = uuid.uuid4().hex
@@ -124,10 +129,18 @@ async def api_upload_job(
         except Exception:
             parsed_formats = [f.strip() for f in formats.split(",") if f.strip()]
 
+    inc_infog = True
+    if include_infographics is not None:
+        inc_infog = str(include_infographics).lower() in ["true", "1", "yes"]
+
     opts = {
         "formats": parsed_formats,
-        "templates": {"blog": blog_template or "classic"},
+        "templates": {
+            "blog": blog_template or "classic",
+            "carousel": carousel_template or "classic",
+        },
         "image_method": "code_rendered",
+        "include_infographics": inc_infog,
     }
 
     job = create_job(
