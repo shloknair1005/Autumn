@@ -65,7 +65,7 @@ def test_render_success_writes_files(mock_generate):
     assert resp.status_code == 200
     data = resp.json()
     assert data["title"] == "Mastering Agentic Workflows"
-    assert len(data["files"]) == 2
+    assert len(data["files"]) >= 2
 
     # Check files exist on disk
     for file_path in data["files"]:

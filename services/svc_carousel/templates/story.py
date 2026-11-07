@@ -1,4 +1,4 @@
-"""Story arc carousel template strategy."""
+"""Story carousel template strategy in Modern Data 101 editorial aesthetic."""
 
 from typing import Any, Dict, List, Tuple
 from shared import registry
@@ -7,31 +7,39 @@ from services.svc_carousel.templates.classic import validate_and_normalize_deck
 
 @registry.register("carousel_template", "story")
 class StoryCarouselTemplate:
-    """Story arc narrative carousel deck template."""
+    """Narrative story carousel deck template in Modern Data 101 editorial aesthetic."""
 
     def build_prompt(self, transcript: str, opts: Dict[str, Any], template_body: str = "") -> Tuple[str, str]:
+        channel = (opts.get("channel") or "instagram").lower()
+
         system = (
-            "You are a narrative copywriter. You create a story-driven 5-10 slide carousel deck: "
-            "Context/Problem -> Turning Point -> Framework -> Results -> Call to Action. "
-            "Slide 1 is the hook with NO bullets. The last slide is a CTA.\n"
+            "You are a narrative tech editor. You turn case studies and ideas into a 5-slide Modern Data 101 editorial story carousel.\n"
+            f"TARGET CHANNEL: {channel.upper()}.\n"
+            "Slide 1 is the hook with a 3-tier arc circuit.\n"
+            "Slide 2 is the before-and-after conflict.\n"
+            "Slide 3 is the turning-point engine.\n"
+            "Slide 4 is the multiple shippable transformations.\n"
+            "Slide 5 is the mathematical moral and call to action.\n\n"
             "Always respond with pure valid JSON matching this schema:\n"
             "{\n"
             '  "title": "Story Title",\n'
+            '  "channel": "' + channel + '",\n'
             '  "template": "story",\n'
             '  "slides": [\n'
-            '    {"n": 1, "title": "The Big Challenge", "bullets": [], "notes": "Hook"},\n'
-            '    {"n": 2, "title": "The Reality", "bullets": ["Point A", "Point B"], "notes": ""},\n'
-            '    {"n": 5, "title": "Your Next Step", "bullets": ["Drop a comment"], "notes": "CTA"}\n'
-            "  ]\n"
+            '    {"n": 1, "archetype": "hook_circuit", "kicker": "CASE STUDY", "title": "Hook", "subtitle": "Story", "circuit_nodes": [{"badge": "01", "title": "Conflict", "sub": "Start"}], "bullets": [], "notes": ""},\n'
+            '    {"n": 2, "archetype": "comparison", "kicker": "THE FRICTION", "title": "The Old Reality", "old_way": {"label": "THE FAILURE", "badge": "Stalled", "points": ["P1"]}, "new_way": {"label": "THE SHIFT", "badge": "Resolved", "points": ["P2"]}, "bullets": ["P1"], "notes": ""},\n'
+            '    {"n": 3, "archetype": "pipeline_steps", "kicker": "THE BREAKTHROUGH", "title": "How It Was Built", "steps": [{"num": 1, "title": "Phase 1", "badge": "Build", "desc": "Desc"}], "bullets": ["P1"], "notes": ""},\n'
+            '    {"n": 4, "archetype": "multiplier_streams", "kicker": "THE PAYOFF", "title": "The Multiplier", "streams": [{"color": "teal", "title": "Asset 1", "badge": "Shipped", "desc": "Desc"}], "bullets": ["P1"], "notes": ""},\n'
+            '    {"n": 5, "archetype": "metric_grid_cta", "kicker": "THE BOTTOM LINE", "title": "The Real Numbers", "metrics": [{"val": "100%", "label": "Impact", "sub": "Proven"}], "cta_box": {"title": "Takeaway", "sub": "CTA"}, "bullets": ["Save"], "notes": "CTA"}\n'
+            '  ]\n'
             "}\n"
             "Do not include markdown code block formatting."
         )
-        instructions = template_body or "Create a story arc carousel."
+        instructions = template_body or f"Create a 5-slide Modern Data 101 editorial story carousel for {channel.upper()}."
         user = (
             f"{instructions}\n\n"
             f"SOURCE MATERIAL / TOPIC:\n{transcript}\n\n"
-            f"IMPORTANT: Deeply explore and design a compelling carousel deck about this subject. "
-            f"Do NOT meta-comment on the source material or mention transcripts; directly produce the requested slides on this topic."
+            f"IMPORTANT: Deeply explore and design a compelling editorial carousel deck about this subject for {channel.upper()}."
         )
         return system, user
 

@@ -36,7 +36,7 @@ async def _trigger_orchestrator(job_id: str) -> None:
     """Fire-and-forget notification to orchestrator to run the job."""
     url = f"http://127.0.0.1:{PORTS['orchestrator']}/run"
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(2.0, connect=1.0)) as client:
             await client.post(url, json={"job_id": job_id})
     except Exception:
         pass

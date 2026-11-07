@@ -1,6 +1,6 @@
 """Carousel generation service entrypoint and routes."""
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel, Field
 
@@ -13,6 +13,7 @@ class RenderRequest(BaseModel):
     job_id: str
     transcript: str
     template_id: Optional[str] = Field(default="classic")
+    target_channels: Optional[List[str]] = Field(default=None)
     options: Optional[Dict[str, Any]] = None
 
 
@@ -24,15 +25,18 @@ def health():
 @app.post("/render")
 def render(req: RenderRequest):
     try:
+        opts = req.options or {}
+        if req.target_channels:
+            opts["target_channels"] = req.target_channels
+
         result = run_carousel_pipeline(
             job_id=req.job_id,
             transcript=req.transcript,
             template_id=req.template_id or "classic",
-            opts=req.options or {},
+            opts=opts,
         )
         return result
     except ValueError as ve:
-        # If template unknown -> 422, if validation failed -> 502 as per spec
         if "Unknown carousel template" in str(ve):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
