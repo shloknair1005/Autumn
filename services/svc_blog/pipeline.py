@@ -21,6 +21,76 @@ import services.svc_blog.templates.listicle  # noqa: F401
 logger = logging.getLogger("svc_blog.pipeline")
 
 
+def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dict[str, Any]:
+    """Ensure all Modern Data 101 editorial fields exist with sensible fallbacks."""
+    title = (draft.get("title") or "Generated Architectural Essay").strip()
+    sections = draft.get("sections") or []
+
+    if not sections and raw_text:
+        sections = [{"heading": "Overview", "content": raw_text.strip()}]
+
+    total_words = sum(len(str(s.get("content", "")).split()) for s in sections)
+    if total_words == 0:
+        total_words = 600
+
+    reading_time = draft.get("reading_time")
+    if not reading_time:
+        est_min = max(3, total_words // 200)
+        reading_time = f"{est_min} min read"
+
+    subtitle = draft.get("subtitle")
+    if not subtitle:
+        if sections and sections[0].get("heading"):
+            subtitle = f"An architectural deep-dive into {sections[0]['heading'].lower()} and scalable systems."
+        else:
+            subtitle = f"An architectural exploration of {title.lower()}."
+
+    tldr = draft.get("tldr")
+    if not tldr:
+        if sections:
+            first_content = str(sections[0].get("content", ""))
+            first_sentence = first_content.split(". ")[0].strip()
+            if len(first_sentence) > 30:
+                tldr = f"{first_sentence}. This essay explores the architectural mechanics, trade-offs, and practical execution."
+            else:
+                tldr = f"A strategic breakdown of {title}, analyzing core bottlenecks, structural paradigms, and concrete outcomes."
+        else:
+            tldr = f"A strategic breakdown of {title} and its foundational engineering principles."
+
+    normalized_sections = []
+    for idx, s in enumerate(sections):
+        heading = (s.get("heading") or f"Section {idx + 1}").strip()
+        kicker = s.get("kicker")
+        if not kicker:
+            kicker = f"PART {str(idx + 1).zfill(2)} // {heading.upper()[:24]}"
+
+        content = (s.get("content") or "").strip()
+        callout = s.get("callout")
+        code_snippet = s.get("code_snippet")
+        comparison_table = s.get("comparison_table")
+
+        normalized_sections.append({
+            "kicker": kicker,
+            "heading": heading,
+            "content": content,
+            "callout": callout,
+            "code_snippet": code_snippet,
+            "comparison_table": comparison_table,
+        })
+
+    tags = draft.get("tags") or ["Architecture", "Engineering", "Systems"]
+
+    return {
+        **draft,
+        "title": title,
+        "subtitle": subtitle,
+        "reading_time": reading_time,
+        "tldr": tldr,
+        "sections": normalized_sections,
+        "tags": tags,
+    }
+
+
 def _extract_json(text: str) -> Dict[str, Any]:
     """Extract JSON object from LLM response string."""
     text_clean = text.strip()
@@ -28,14 +98,15 @@ def _extract_json(text: str) -> Dict[str, Any]:
     if match:
         text_clean = match.group(1).strip()
     try:
-        return json.loads(text_clean)
+        parsed = json.loads(text_clean)
+        return _normalize_editorial_draft(parsed, raw_text=text_clean)
     except Exception:
-        # Fallback: simple title and single section
-        return {
-            "title": "Generated Article",
+        fallback = {
+            "title": "Generated Architectural Essay",
             "sections": [{"heading": "Overview", "content": text_clean}],
-            "tags": ["content"],
+            "tags": ["Architecture"],
         }
+        return _normalize_editorial_draft(fallback, raw_text=text_clean)
 
 
 def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic", opts: Dict[str, Any] = None) -> Dict[str, Any]:
