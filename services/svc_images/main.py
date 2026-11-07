@@ -32,12 +32,20 @@ class FrameRequest(BaseModel):
 class InfographicRequest(BaseModel):
     job_id: str
     index: int = 1
-    type: str = Field(default="takeaway", description="stats | process | comparison | takeaway")
+    type: str = Field(
+        default="takeaway",
+        description="pipeline | anti_pattern_vs_solution | decision_matrix | metrics_callout | stats | process | comparison | takeaway",
+    )
     title: str
     caption: Optional[str] = ""
     items: Optional[List[Dict[str, Any]]] = None
     template: Optional[str] = "classic"
     method: Optional[str] = "code_rendered"
+    layers: Optional[List[Dict[str, Any]]] = None
+    anti_pattern: Optional[Dict[str, Any]] = None
+    solution: Optional[Dict[str, Any]] = None
+    nodes: Optional[List[Dict[str, Any]]] = None
+    metrics: Optional[List[Dict[str, Any]]] = None
 
 
 @app.get("/health")
@@ -59,10 +67,14 @@ def frame_endpoint(req: FrameRequest):
 @app.post("/infographic")
 def infographic_endpoint(req: InfographicRequest):
     req_type = (req.type or "takeaway").lower().strip()
-    if req_type not in ["stats", "process", "comparison", "takeaway"]:
+    valid_types = {
+        "stats", "process", "comparison", "takeaway",
+        "pipeline", "anti_pattern_vs_solution", "decision_matrix", "metrics_callout",
+    }
+    if req_type not in valid_types:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Invalid infographic type '{req.type}'. Must be one of: stats, process, comparison, takeaway.",
+            detail=f"Invalid infographic type '{req.type}'. Must be one of: {', '.join(sorted(list(valid_types)))}.",
         )
 
     try:
@@ -75,6 +87,11 @@ def infographic_endpoint(req: InfographicRequest):
             items=req.items,
             template=req.template or "classic",
             method=req.method or "code_rendered",
+            layers=req.layers,
+            anti_pattern=req.anti_pattern,
+            solution=req.solution,
+            nodes=req.nodes,
+            metrics=req.metrics,
         )
         return {
             "infographic_path": path,

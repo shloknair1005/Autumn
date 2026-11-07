@@ -111,16 +111,17 @@ def test_gateway_blog_job_orchestrator_e2e(mock_generate):
         resp.status_code = 200
         return resp
 
-    # 1. Create Job via Gateway API
-    create_resp = client.post(
-        "/api/jobs",
-        json={
-            "source_kind": "text",
-            "source_value": "Deep architecture explanation of semantic medallion data architecture.",
-            "formats": ["blog"],
-            "options": {"blog_template": "classic"}
-        }
-    )
+    # 1. Create Job via Gateway API (mock background orchestrator trigger)
+    with patch("services.gateway.routes_jobs._trigger_orchestrator"):
+        create_resp = client.post(
+            "/api/jobs",
+            json={
+                "source_kind": "text",
+                "source_value": "Deep architecture explanation of semantic medallion data architecture.",
+                "formats": ["blog"],
+                "options": {"blog_template": "classic"}
+            }
+        )
     assert create_resp.status_code == 201
     job_id = create_resp.json()["id"]
 

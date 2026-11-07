@@ -50,11 +50,36 @@ EDITORIAL_THEME = {
     "dark_cta": (15, 23, 42),
 }
 
+# Anthropic Research & Engineering Editorial Palette
+ANTHROPIC_THEME = {
+    "bg": (251, 249, 245),          # Soft Warm Sand / Light Cream #FBF9F5
+    "card_bg": (255, 255, 255),     # Clean White #FFFFFF
+    "card_border": (229, 226, 220), # Warm Stone Border #E5E2DC
+    "accent": (200, 90, 50),        # Signature Anthropic Terracotta / Burnt Orange #C85A32
+    "accent_terracotta": (200, 90, 50), # #C85A32
+    "title": (26, 26, 26),          # Deep Charcoal / Obsidian #1A1A1A
+    "text": (90, 96, 106),          # Muted Slate #5A606A
+    "brand": (140, 149, 160),       # Warm Slate Gray #8C95A0
+    "muted": (110, 119, 129),       # Muted Gray #6E7781
+    "accent_sage": (46, 125, 50),   # Verification Sage Green #2E7D32
+    "sage_bg": (240, 248, 242),     # Soft Sage Tint #F0F8F2
+    "sage_border": (180, 215, 185), # Sage Border #B4D7B9
+    "sage_text": (46, 125, 50),
+    "anti_pattern_bg": (255, 240, 238),     # Soft Coral Tint #FFF0EE
+    "anti_pattern_border": (224, 122, 95),  # Coral Red Border #E07A5F
+    "anti_pattern_text": (180, 50, 30),
+    "solution_bg": (238, 244, 255),         # Soft Blue Tint #EEF4FF
+    "solution_border": (74, 144, 226),      # Soft Blue Border #4A90E2
+    "solution_text": (20, 80, 160),
+    "highlight_badge": (250, 238, 230),     # Terracotta Tint #FAEEE6
+}
+
 # Preserve legacy theme dict for template parameter compatibility
 THEMES = {
     "classic": EDITORIAL_THEME,
     "listicle": EDITORIAL_THEME,
     "story": EDITORIAL_THEME,
+    "anthropic": ANTHROPIC_THEME,
 }
 
 
