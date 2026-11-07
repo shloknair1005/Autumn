@@ -29,6 +29,7 @@ MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
 class CreateJobRequest(BaseModel):
     source_kind: str = Field(..., description="text | file | video | topic")
     source_value: str = Field(..., description="Input text, file path, or topic name")
+    target_channels: Optional[List[str]] = Field(default=None, description="Optional target channels for carousels: instagram, linkedin, x, facebook")
     options: Optional[Dict[str, Any]] = None
 
 
@@ -67,6 +68,10 @@ async def api_create_job(payload: CreateJobRequest, background_tasks: Background
         opts["formats"] = ["blog", "carousel", "video"]
     if "include_infographics" not in opts:
         opts["include_infographics"] = True
+    if payload.target_channels:
+        opts["target_channels"] = payload.target_channels
+    elif "target_channels" not in opts:
+        opts["target_channels"] = ["instagram", "linkedin"]
 
     job = create_job(
         source_kind=payload.source_kind,
@@ -85,6 +90,7 @@ async def api_upload_job(
     formats: Optional[str] = Form(None),
     blog_template: Optional[str] = Form("classic"),
     carousel_template: Optional[str] = Form("classic"),
+    target_channels: Optional[str] = Form(None),
     include_infographics: Optional[str] = Form("true"),
 ):
     """Upload audio, video, or transcript file and create a job."""
@@ -133,12 +139,20 @@ async def api_upload_job(
     if include_infographics is not None:
         inc_infog = str(include_infographics).lower() in ["true", "1", "yes"]
 
+    parsed_channels = ["instagram", "linkedin"]
+    if target_channels:
+        try:
+            parsed_channels = json.loads(target_channels)
+        except Exception:
+            parsed_channels = [c.strip() for c in target_channels.split(",") if c.strip()]
+
     opts = {
         "formats": parsed_formats,
         "templates": {
             "blog": blog_template or "classic",
             "carousel": carousel_template or "classic",
         },
+        "target_channels": parsed_channels,
         "image_method": "code_rendered",
         "include_infographics": inc_infog,
     }

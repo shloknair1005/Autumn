@@ -82,6 +82,7 @@ def run_format(job_id: str, format_name: str) -> bool:
         carousel_template = job.get("options", {}).get("templates", {}).get("carousel", "classic")
         carousel_url = f"http://127.0.0.1:{PORTS['svc_carousel']}/render"
         try:
+            target_channels = job.get("options", {}).get("target_channels")
             with httpx.Client(timeout=60.0) as client:
                 resp = client.post(
                     carousel_url,
@@ -89,6 +90,7 @@ def run_format(job_id: str, format_name: str) -> bool:
                         "job_id": job_id,
                         "transcript": transcript,
                         "template_id": carousel_template,
+                        "target_channels": target_channels,
                         "options": job.get("options", {}),
                     },
                 )
@@ -117,7 +119,8 @@ def run_format(job_id: str, format_name: str) -> bool:
                         },
                     )
                     if img_resp.status_code == 200:
-                        add_log(job_id, f"Slide images rendered via {method}")
+                        ch_info = f" for channels: {', '.join(target_channels)}" if target_channels else ""
+                        add_log(job_id, f"Slide images rendered via {method}{ch_info}")
                     else:
                         add_log(job_id, f"Image rendering warning: {img_resp.text}")
             return True

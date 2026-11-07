@@ -153,6 +153,125 @@ document.addEventListener("DOMContentLoaded", () => {
                     let blogInfographics = [];
                     let videoUrl = "";
 
+                    if (item.format === "carousel") {
+                        const channelMeta = {
+                            instagram: { name: "Instagram", ratio: "4:5", dims: "1080×1350" },
+                            linkedin: { name: "LinkedIn", ratio: "4:5", dims: "1080×1350" },
+                            x: { name: "X / Twitter", ratio: "16:9", dims: "1200×675" },
+                            facebook: { name: "Facebook", ratio: "1:1", dims: "1080×1080" },
+                            default: { name: "Default", ratio: "4:5", dims: "1080×1350" }
+                        };
+
+                        const channels = {};
+                        if (item.files && item.files.length > 0) {
+                            for (const filePath of item.files) {
+                                const m = filePath.match(/carousel_([a-z0-9_]+)[\\/]/i);
+                                const chKey = m ? m[1].toLowerCase() : "default";
+                                if (!channels[chKey]) {
+                                    channels[chKey] = {
+                                        key: chKey,
+                                        htmlUrl: null,
+                                        jsonUrl: null,
+                                        slides: [],
+                                        allFiles: []
+                                    };
+                                }
+                                const filename = filePath.split(/[\\/]/).pop();
+                                const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}`;
+                                channels[chKey].allFiles.push({ name: filename, path: filePath, url: viewUrl });
+                                if (filename === "carousel.html") {
+                                    channels[chKey].htmlUrl = viewUrl;
+                                } else if (filename === "carousel.json") {
+                                    channels[chKey].jsonUrl = viewUrl;
+                                } else if (filename.endsWith(".png") && filename.startsWith("slide_")) {
+                                    channels[chKey].slides.push({ name: filename, url: viewUrl });
+                                }
+                            }
+                        }
+
+                        let channelKeys = Object.keys(channels);
+                        const specificChannels = channelKeys.filter(k => k !== "default");
+                        if (specificChannels.length > 0) {
+                            channelKeys = specificChannels;
+                        }
+
+                        for (const k of channelKeys) {
+                            channels[k].slides.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+                        }
+
+                        const itemId = item.id || Math.random().toString(36).substring(2, 9);
+                        let channelTabsHtml = "";
+
+                        if (channelKeys.length > 1) {
+                            channelTabsHtml = `
+                                <div class="channel-tabs" data-carousel-id="${itemId}">
+                                    ${channelKeys.map((k, idx) => {
+                                        const meta = channelMeta[k] || { name: k.toUpperCase(), ratio: "4:5" };
+                                        return `<button type="button" class="channel-tab-btn ${idx === 0 ? 'active' : ''}" data-target="panel-${itemId}-${k}">
+                                            ${meta.name} (${meta.ratio})
+                                        </button>`;
+                                    }).join("")}
+                                </div>
+                            `;
+                        }
+
+                        const channelPanelsHtml = channelKeys.map((k, idx) => {
+                            const ch = channels[k];
+                            const meta = channelMeta[k] || { name: k.toUpperCase(), ratio: "4:5", dims: "1080×1350" };
+                            const isActive = idx === 0;
+
+                            const slideUrlsJson = escapeHtml(JSON.stringify(ch.slides.map(s => s.url)));
+                            const filesLinks = ch.allFiles.map(f => `<a href="${f.url}" target="_blank">Open ${escapeHtml(f.name)}</a>`).join("");
+
+                            return `
+                                <div id="panel-${itemId}-${k}" class="carousel-channel-panel ${isActive ? '' : 'hidden'}" data-channel="${k}">
+                                    <div class="channel-meta-bar">
+                                        <div class="channel-tag-group">
+                                            <strong>${meta.name}</strong>
+                                            <span class="ratio-badge">${meta.ratio}</span>
+                                            <span class="channel-spec-text">${meta.dims}</span>
+                                        </div>
+                                        <div style="display: flex; gap: 8px; align-items: center;">
+                                            ${ch.htmlUrl ? `<a href="${ch.htmlUrl}" target="_blank" class="download-channel-btn">Open Interactive Deck ↗</a>` : ''}
+                                            ${ch.slides.length > 0 ? `<button type="button" class="download-channel-btn btn-download-deck" data-slides="${slideUrlsJson}">Download All Slides (${ch.slides.length} PNG) ↓</button>` : ''}
+                                        </div>
+                                    </div>
+
+                                    ${ch.htmlUrl ? `
+                                        <div class="html-preview-frame-container">
+                                            <iframe src="${ch.htmlUrl}" class="html-preview-frame" title="${meta.name} Preview"></iframe>
+                                        </div>
+                                    ` : ''}
+
+                                    ${ch.slides.length > 0 ? `
+                                        <div class="carousel-preview-gallery">
+                                            ${ch.slides.map((s, sIdx) => `
+                                                <div class="carousel-slide-thumb">
+                                                    <span class="slide-thumb-label">Slide ${sIdx + 1}</span>
+                                                    <a href="${s.url}" target="_blank" title="Click to view full resolution">
+                                                        <img src="${s.url}" alt="${escapeHtml(s.name)}" class="slide-preview-img" loading="lazy">
+                                                    </a>
+                                                </div>
+                                            `).join("")}
+                                        </div>
+                                    ` : ''}
+
+                                    <div class="result-links">${filesLinks}</div>
+                                </div>
+                            `;
+                        }).join("");
+
+                        htmlParts.push(`
+                            <div class="result-card">
+                                <h3>${escapeHtml(item.title || "CAROUSEL")}</h3>
+                                <p class="subtitle">Format: ${item.format} | Template: ${item.template}</p>
+                                ${channelTabsHtml}
+                                ${channelPanelsHtml}
+                            </div>
+                        `);
+                        continue;
+                    }
+
                     if (item.files && item.files.length > 0) {
                         for (const filePath of item.files) {
                             const filename = filePath.split(/[\\/]/).pop();
@@ -255,6 +374,52 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    // Event delegation on resultBody for channel switcher tabs and slide downloads
+    resultBody.addEventListener("click", (e) => {
+        const tabBtn = e.target.closest(".channel-tab-btn");
+        if (tabBtn) {
+            const tabsContainer = tabBtn.closest(".channel-tabs");
+            const resultCard = tabBtn.closest(".result-card");
+            if (tabsContainer && resultCard) {
+                tabsContainer.querySelectorAll(".channel-tab-btn").forEach(b => b.classList.remove("active"));
+                tabBtn.classList.add("active");
+
+                const targetId = tabBtn.getAttribute("data-target");
+                resultCard.querySelectorAll(".carousel-channel-panel").forEach(p => {
+                    if (p.id === targetId) {
+                        p.classList.remove("hidden");
+                    } else {
+                        p.classList.add("hidden");
+                    }
+                });
+            }
+            return;
+        }
+
+        const dlBtn = e.target.closest(".btn-download-deck");
+        if (dlBtn) {
+            try {
+                const slidesAttr = dlBtn.getAttribute("data-slides");
+                if (slidesAttr) {
+                    const urls = JSON.parse(slidesAttr);
+                    urls.forEach((url, i) => {
+                        setTimeout(() => {
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = `slide_${String(i + 1).padStart(2, "0")}.png`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                        }, i * 250);
+                    });
+                }
+            } catch (err) {
+                console.error("Failed to download slides", err);
+            }
+            return;
+        }
+    });
+
     // Submit new job
     jobForm.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -267,6 +432,11 @@ document.addEventListener("DOMContentLoaded", () => {
             alert("Please select at least one format.");
             return;
         }
+
+        const checkedChannels = Array.from(
+            document.querySelectorAll('input[name="target_channel"]:checked')
+        ).map(cb => cb.value);
+        const targetChannels = checkedChannels.length > 0 ? checkedChannels : ["instagram", "linkedin"];
 
         const selectedBlogTemplate = blogTemplateSelect.value || "classic";
         const selectedCarouselTemplate = carouselTemplateSelect.value || "classic";
@@ -281,30 +451,33 @@ document.addEventListener("DOMContentLoaded", () => {
                 alert("Please enter text content.");
                 return;
             }
-            await submitJsonJob("text", textVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics);
+            await submitJsonJob("text", textVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels);
         } else if (activeTab === "tab-topic") {
             const topicVal = sourceTopic.value.trim();
             if (!topicVal) {
                 alert("Please enter a topic.");
                 return;
             }
-            await submitJsonJob("topic", topicVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics);
+            await submitJsonJob("topic", topicVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels);
         } else if (activeTab === "tab-file") {
             if (!sourceFile.files || sourceFile.files.length === 0) {
                 alert("Please select a file to upload.");
                 return;
             }
-            await submitFileJob(sourceFile.files[0], checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics);
+            await submitFileJob(sourceFile.files[0], checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels);
         }
     });
 
-    async function submitJsonJob(kind, val, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics) {
+    async function submitJsonJob(kind, val, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels) {
+        const channels = (targetChannels && targetChannels.length > 0) ? targetChannels : ["instagram", "linkedin"];
         const payload = {
             source_kind: kind,
             source_value: val,
+            target_channels: channels,
             options: {
                 formats: formats,
                 templates: { blog: blogTemplate, carousel: carouselTemplate },
+                target_channels: channels,
                 image_method: imageMethod || "code_rendered",
                 include_infographics: includeInfographics !== false
             }
@@ -330,12 +503,14 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    async function submitFileJob(file, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics) {
+    async function submitFileJob(file, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels) {
+        const channels = (targetChannels && targetChannels.length > 0) ? targetChannels : ["instagram", "linkedin"];
         const formData = new FormData();
         formData.append("file", file);
         formData.append("formats", JSON.stringify(formats));
         formData.append("blog_template", blogTemplate);
         formData.append("carousel_template", carouselTemplate);
+        formData.append("target_channels", JSON.stringify(channels));
         formData.append("image_method", imageMethod || "code_rendered");
         formData.append("include_infographics", includeInfographics !== false ? "true" : "false");
 

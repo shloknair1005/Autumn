@@ -466,3 +466,133 @@ textarea:focus, .text-input:focus {
     color: var(--text-secondary);
     padding: 32px 0;
 }
+
+/* Multi-Channel Carousel Badges & Switcher */
+.channel-selection-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 6px;
+}
+
+.channel-badge {
+    background: rgba(30, 41, 59, 0.7);
+    border: 1px solid var(--border-color);
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 0.88rem;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.channel-badge:hover {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.1);
+}
+
+.channel-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid var(--border-color);
+    padding-bottom: 10px;
+    overflow-x: auto;
+}
+
+.channel-tab-btn {
+    background: rgba(15, 23, 42, 0.6);
+    color: var(--text-secondary);
+    border: 1px solid var(--border-color);
+    padding: 7px 16px;
+    border-radius: 6px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.channel-tab-btn:hover {
+    color: var(--text-primary);
+    border-color: var(--accent);
+}
+
+.channel-tab-btn.active {
+    background: var(--accent);
+    color: #0b1120;
+    border-color: var(--accent);
+    box-shadow: 0 2px 8px rgba(56, 189, 248, 0.3);
+}
+
+.channel-meta-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+    padding: 8px 12px;
+    background: rgba(15, 23, 42, 0.4);
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.channel-tag-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.ratio-badge {
+    background: rgba(56, 189, 248, 0.15);
+    color: var(--accent);
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-family: monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.channel-spec-text {
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+
+.download-channel-btn {
+    background: var(--card-bg);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 6px 14px;
+    border-radius: 6px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.download-channel-btn:hover {
+    background: var(--accent);
+    color: #0b1120;
+}
+
+.html-preview-frame-container {
+    width: 100%;
+    margin-bottom: 16px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    background: #FAF8F5;
+}
+
+.html-preview-frame {
+    width: 100%;
+    height: 480px;
+    border: none;
+    display: block;
+}
