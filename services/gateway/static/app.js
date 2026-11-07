@@ -272,6 +272,133 @@ document.addEventListener("DOMContentLoaded", () => {
                         continue;
                     }
 
+                    if (item.format === "blog" && item.files && item.files.length > 0) {
+                        let htmlUrl = "";
+                        let mdUrl = "";
+                        let mdContent = "";
+                        const blogInfographics = [];
+
+                        for (const filePath of item.files) {
+                            const filename = filePath.split(/[\\/]/).pop();
+                            const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}`;
+                            if (filename.endsWith(".html")) {
+                                htmlUrl = viewUrl;
+                            } else if (filename.endsWith(".md")) {
+                                mdUrl = viewUrl;
+                                try {
+                                    const mdRes = await fetch(viewUrl);
+                                    if (mdRes.ok) {
+                                        mdContent = await mdRes.text();
+                                    }
+                                } catch (e) {}
+                            } else if (filename.endsWith(".png")) {
+                                blogInfographics.push({ name: filename, url: viewUrl });
+                            }
+                        }
+
+                        // Extract editorial fields from mdContent if present
+                        let subtitle = "";
+                        let readingTime = "6 min read";
+                        let authorByline = "Data Platform Architect";
+                        let tldrText = "";
+
+                        if (mdContent) {
+                            const lines = mdContent.split("\n");
+                            for (let i = 0; i < lines.length; i++) {
+                                const line = lines[i].trim();
+                                if (!subtitle && line.startsWith("*") && line.endsWith("*") && !line.includes("**")) {
+                                    subtitle = line.replace(/^\*+|\*+$/g, "").trim();
+                                }
+                                if (line.includes("min read")) {
+                                    const match = line.match(/\*\*([0-9]+\s*min\s*read)\*\*/i);
+                                    if (match) readingTime = match[1];
+                                    const byMatch = line.match(/\*By\s+([^|*]+)(?:\|\s*([^*]+))?\*/i);
+                                    if (byMatch) authorByline = byMatch[1].trim();
+                                }
+                                if (line.includes("Executive Architectural Summary:") || line.includes("TL;DR:")) {
+                                    tldrText = line.replace(/^>\s*(?:\*\*)?(?:Executive Architectural Summary|TL;DR):(?:\*\*)?\s*/i, "").trim();
+                                }
+                            }
+                        }
+
+                        let infographicsHtml = "";
+                        if (blogInfographics.length > 0) {
+                            blogInfographics.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+                            infographicsHtml = `
+                                <div class="blog-infographics-gallery">
+                                    <div class="infographics-gallery-header">
+                                        <span class="gallery-title">✦ Embedded Figures & Architecture Diagrams (${blogInfographics.length})</span>
+                                        <span class="gallery-hint">Rendered inline in publication • Click to inspect high-res</span>
+                                    </div>
+                                    <div class="carousel-preview-gallery">
+                                        ${blogInfographics.map((s, idx) => `
+                                            <div class="carousel-slide-thumb">
+                                                <span class="slide-thumb-label">Figure ${idx + 1}</span>
+                                                <a href="${s.url}" target="_blank" title="Click to inspect full resolution">
+                                                    <img src="${s.url}" alt="${escapeHtml(s.name)}" class="slide-preview-img" loading="lazy">
+                                                </a>
+                                            </div>
+                                        `).join("")}
+                                    </div>
+                                </div>
+                            `;
+                        }
+
+                        let tldrHtml = "";
+                        if (tldrText) {
+                            tldrHtml = `
+                                <div class="blog-tldr-card">
+                                    <div class="tldr-header-bar">
+                                        <span class="tldr-badge-icon">💡</span>
+                                        <span class="tldr-badge-label">Executive Architectural Summary</span>
+                                    </div>
+                                    <p class="tldr-summary-text">${escapeHtml(tldrText)}</p>
+                                </div>
+                            `;
+                        }
+
+                        let previewFrameHtml = "";
+                        if (htmlUrl) {
+                            previewFrameHtml = `
+                                <div class="blog-preview-container">
+                                    <div class="blog-preview-header-bar">
+                                        <span class="preview-device-pill">Live Article Preview (Modern Data 101 Stone Canvas)</span>
+                                        <a href="${htmlUrl}" target="_blank" class="preview-external-link">Open in New Tab ↗</a>
+                                    </div>
+                                    <iframe src="${htmlUrl}" class="blog-preview-frame" title="Modern Editorial Article Preview" loading="lazy"></iframe>
+                                </div>
+                            `;
+                        }
+
+                        const actionsHtml = `
+                            <div class="blog-actions-bar">
+                                ${htmlUrl ? `<a href="${htmlUrl}" target="_blank" class="download-channel-btn primary-btn">Open Full Article ↗</a>` : ""}
+                                ${mdUrl ? `<a href="${mdUrl}" download="blog.md" class="download-channel-btn">Download Markdown (.md) ↓</a>` : ""}
+                                ${htmlUrl ? `<a href="${htmlUrl}" download="blog.html" class="download-channel-btn">Download HTML (.html) ↓</a>` : ""}
+                            </div>
+                        `;
+
+                        htmlParts.push(`
+                            <div class="result-card blog-publication-card">
+                                <div class="blog-publication-header">
+                                    <span class="blog-kicker-pill">MODERN DATA 101 // ${escapeHtml((item.template || 'classic').toUpperCase().replace('_', ' '))}</span>
+                                    <h3 class="blog-article-title">${escapeHtml(item.title || "Architectural Essay")}</h3>
+                                    ${subtitle ? `<p class="blog-article-subtitle">${escapeHtml(subtitle)}</p>` : ""}
+                                    <div class="blog-byline-bar">
+                                        <span class="byline-author">By ${escapeHtml(authorByline)}</span>
+                                        <span class="reading-time-pill">⏱ ${escapeHtml(readingTime)}</span>
+                                        <span class="template-badge">Template: ${escapeHtml(item.template || 'classic')}</span>
+                                    </div>
+                                </div>
+                                ${tldrHtml}
+                                ${previewFrameHtml}
+                                ${infographicsHtml}
+                                ${actionsHtml}
+                            </div>
+                        `);
+                        continue;
+                    }
+
                     if (item.files && item.files.length > 0) {
                         for (const filePath of item.files) {
                             const filename = filePath.split(/[\\/]/).pop();
