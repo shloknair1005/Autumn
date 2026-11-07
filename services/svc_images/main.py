@@ -18,6 +18,7 @@ app = FastAPI(title="svc-images")
 class ImageRenderRequest(BaseModel):
     job_id: str
     content_id: Optional[str] = None
+    channel: Optional[str] = None
     method: str = Field(default="code_rendered", description="code_rendered | ai")
 
 
@@ -96,33 +97,83 @@ def render(req: ImageRenderRequest):
             detail=f"Invalid image rendering method '{req.method}'. Must be 'code_rendered' or 'ai'.",
         )
 
-    deck_path = DATA_DIR / "jobs" / req.job_id / "carousel.json"
-    if not deck_path.exists():
+    job_dir = DATA_DIR / "jobs" / req.job_id
+    if not job_dir.exists():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Carousel deck file not found for job {req.job_id}",
+            detail=f"Job directory not found for job {req.job_id}",
         )
 
-    with open(deck_path, "r", encoding="utf-8") as f:
-        deck_data = json.load(f)
-
-    template = deck_data.get("template", "classic")
+    # Check for channel-specific folders
+    channel_folders = [d for d in job_dir.iterdir() if d.is_dir() and d.name.startswith("carousel_")]
+    all_png_paths: List[str] = []
 
     try:
-        if method == "ai":
-            png_paths = render_deck_ai(req.job_id, deck_data, template)
-        else:
-            png_paths = render_deck_code(req.job_id, deck_data, template)
+        # If specific channel requested
+        if req.channel:
+            ch = req.channel.lower().strip()
+            ch_dir = job_dir / f"carousel_{ch}"
+            ch_json = (ch_dir / "carousel.json") if ch_dir.exists() else (job_dir / "carousel.json")
+            if not ch_json.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Carousel deck file not found for channel '{ch}'",
+                )
+            with open(ch_json, "r", encoding="utf-8") as f:
+                deck_data = json.load(f)
+            template = deck_data.get("template", "classic")
+            pngs = render_deck_code(req.job_id, deck_data, template, channel=ch, target_dir=ch_dir)
+            all_png_paths.extend(pngs)
 
-        if req.content_id:
-            append_content_files(req.content_id, png_paths)
+        elif channel_folders:
+            # Multi-channel folders exist: render all of them
+            for ch_dir in channel_folders:
+                ch = ch_dir.name.replace("carousel_", "").lower()
+                ch_json = ch_dir / "carousel.json"
+                if ch_json.exists():
+                    with open(ch_json, "r", encoding="utf-8") as f:
+                        deck_data = json.load(f)
+                    template = deck_data.get("template", "classic")
+                    pngs = render_deck_code(req.job_id, deck_data, template, channel=ch, target_dir=ch_dir)
+                    all_png_paths.extend(pngs)
+
+            # Also render root deck if carousel.json exists at root for legacy backward compatibility
+            root_json = job_dir / "carousel.json"
+            if root_json.exists():
+                with open(root_json, "r", encoding="utf-8") as f:
+                    root_deck = json.load(f)
+                template = root_deck.get("template", "classic")
+                pngs = render_deck_code(req.job_id, root_deck, template, channel="instagram", target_dir=job_dir)
+                all_png_paths.extend(pngs)
+
+        else:
+            # Standard single deck at root
+            root_json = job_dir / "carousel.json"
+            if not root_json.exists():
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Carousel deck file not found for job {req.job_id}",
+                )
+            with open(root_json, "r", encoding="utf-8") as f:
+                deck_data = json.load(f)
+            template = deck_data.get("template", "classic")
+            if method == "ai":
+                pngs = render_deck_ai(req.job_id, deck_data, template)
+            else:
+                pngs = render_deck_code(req.job_id, deck_data, template, channel="instagram", target_dir=job_dir)
+            all_png_paths.extend(pngs)
+
+        if req.content_id and all_png_paths:
+            append_content_files(req.content_id, all_png_paths)
 
         return {
             "job_id": req.job_id,
             "content_id": req.content_id,
             "method": method,
-            "files": png_paths,
+            "files": all_png_paths,
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
