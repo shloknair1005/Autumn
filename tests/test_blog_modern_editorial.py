@@ -167,3 +167,46 @@ def test_template_render_incorporates_modern_editorial_elements():
     assert "PART 01 // CORE ARCHITECTURE" in html_content
     assert "editorial-callout" in html_content
     assert "editorial-table" in html_content
+
+
+def test_extract_json_truncated_json_repair():
+    """Test that truncated JSON from LLM is safely repaired without leaking syntax."""
+    truncated = """{
+  "title": "What is an AI Operating System?",
+  "subtitle": "Why enterprise AI requires a unified execution substrate",
+  "reading_time": "7 min read",
+  "tldr": "An AI OS abstracts business logic and tools into a governed runtime.",
+  "sections": [
+    {
+      "kicker": "PART 01 // FOUNDATIONS",
+      "heading": "The Agentic Substrate",
+      "content": "Autonomous agents require state management and memory fabrics.",
+      "list_items": ["Unified memory fabric", "Transaction rollback"],
+      "callout": {
+        "type": "insight",
+        "quote": "State without governance is chaos."
+      }
+    },
+    {
+      "kicker": "PART 02 // CODE EXECUTION",
+      "heading": "Deterministic Sandboxing",
+      "content": "To prevent rogue actions, runtime environments must isolate execution.",
+      "code_snippet": {
+        "language": "python",
+        "filename": "sandbox.py",
+        "code": "def run_in_sandbox(cmd):\\n    return isolate(cmd"
+"""  # Cut off mid-code snippet without closing quotes or braces
+
+    draft = _extract_json(truncated)
+    assert draft["title"] == "What is an AI Operating System?"
+    assert draft["subtitle"] == "Why enterprise AI requires a unified execution substrate"
+    assert "governed runtime" in draft["tldr"]
+    assert len(draft["sections"]) >= 1
+
+    sec1 = draft["sections"][0]
+    assert sec1["heading"] == "The Agentic Substrate"
+    assert sec1["list_items"] == ["Unified memory fabric", "Transaction rollback"]
+    # Ensure raw JSON syntax did not leak into content
+    assert '{\n  "title":' not in sec1["content"]
+    assert '":' not in sec1["content"]
+

@@ -24,6 +24,7 @@ def generate(
     user_prompt: str,
     model: Optional[str] = None,
     temperature: float = 0.7,
+    max_tokens: int = 8192,
     max_retries: int = 5,
 ) -> str:
     """Send chat completion request to Groq API with model fallback and automatic retry on rate limit."""
@@ -58,6 +59,7 @@ def generate(
                 {"role": "user", "content": user_prompt},
             ],
             "temperature": temperature,
+            "max_tokens": max_tokens,
         }
 
         try:

@@ -21,53 +21,118 @@ import services.svc_blog.templates.listicle  # noqa: F401
 logger = logging.getLogger("svc_blog.pipeline")
 
 
+def _clean_json_leak(val: str) -> str:
+    """Strip leaked raw JSON syntax if present in human-facing text."""
+    if not val or not val.strip():
+        return ""
+    text = val.strip()
+    if text.startswith("{") or text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text)
+        text = re.sub(r"\s*```$", "", text)
+        # If it looks like raw json, try to extract a clean string from quotes or strip json syntax
+        m = re.search(r'"(?:content|tldr|title|quote)":\s*"((?:[^"\\]|\\.)*?)"', text)
+        if m:
+            try:
+                return json.loads(f'"{m.group(1)}"')
+            except Exception:
+                return m.group(1).replace('\\n', '\n').replace('\\"', '"')
+        # Otherwise strip outer braces and quotes
+        text = re.sub(r'["{}\[\]]', '', text)
+        text = re.sub(r'(?:title|subtitle|reading_time|tldr|kicker|heading|content|sections):\s*', '', text)
+    return text.strip()
+
+
 def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dict[str, Any]:
     """Ensure all Modern Data 101 editorial fields exist with sensible fallbacks."""
-    title = (draft.get("title") or "Generated Architectural Essay").strip()
+    title = (draft.get("title") or "").strip()
+    if not title or title == "Generated Architectural Essay" or title.startswith("{"):
+        if raw_text:
+            m = re.search(r'"title"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', raw_text)
+            if m:
+                try:
+                    title = json.loads(f'"{m.group(1)}"')
+                except Exception:
+                    title = m.group(1)
+    if not title:
+        title = "Generated Architectural Essay"
+    title = _clean_json_leak(title)
+
     sections = draft.get("sections") or []
 
     if not sections and raw_text:
-        sections = [{"heading": "Overview", "content": raw_text.strip()}]
+        sections = [{"heading": "Overview", "content": _clean_json_leak(raw_text.strip())}]
 
     total_words = sum(len(str(s.get("content", "")).split()) for s in sections)
     if total_words == 0:
         total_words = 600
 
     reading_time = draft.get("reading_time")
-    if not reading_time:
-        est_min = max(3, total_words // 200)
-        reading_time = f"{est_min} min read"
+    if not reading_time or reading_time.startswith("{"):
+        if raw_text:
+            m = re.search(r'"reading_time"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', raw_text)
+            if m:
+                reading_time = m.group(1)
+        if not reading_time:
+            est_min = max(3, total_words // 200)
+            reading_time = f"{est_min} min read"
 
     subtitle = draft.get("subtitle")
-    if not subtitle:
-        if sections and sections[0].get("heading"):
-            subtitle = f"An architectural deep-dive into {sections[0]['heading'].lower()} and scalable systems."
-        else:
-            subtitle = f"An architectural exploration of {title.lower()}."
+    if not subtitle or subtitle.startswith("{"):
+        if raw_text:
+            m = re.search(r'"subtitle"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', raw_text)
+            if m:
+                try:
+                    subtitle = json.loads(f'"{m.group(1)}"')
+                except Exception:
+                    subtitle = m.group(1)
+        if not subtitle:
+            if sections and sections[0].get("heading") and not sections[0]["heading"].startswith("Section"):
+                subtitle = f"An architectural deep-dive into {sections[0]['heading'].lower()} and scalable systems."
+            else:
+                subtitle = f"An architectural exploration of {title.lower()}."
+    subtitle = _clean_json_leak(subtitle)
 
     tldr = draft.get("tldr")
-    if not tldr:
-        if sections:
-            first_content = str(sections[0].get("content", ""))
-            first_sentence = first_content.split(". ")[0].strip()
-            if len(first_sentence) > 30:
-                tldr = f"{first_sentence}. This essay explores the architectural mechanics, trade-offs, and practical execution."
+    if not tldr or tldr.startswith("{") or '"title":' in str(tldr):
+        if raw_text:
+            m = re.search(r'"tldr"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', raw_text)
+            if m:
+                try:
+                    tldr = json.loads(f'"{m.group(1)}"')
+                except Exception:
+                    tldr = m.group(1)
+        if not tldr:
+            if sections:
+                first_content = str(sections[0].get("content", ""))
+                first_content = _clean_json_leak(first_content)
+                first_sentence = first_content.split(". ")[0].strip()
+                if len(first_sentence) > 30 and not first_sentence.startswith("{"):
+                    tldr = f"{first_sentence}. This essay explores the architectural mechanics, trade-offs, and practical execution."
+                else:
+                    tldr = f"A strategic breakdown of {title}, analyzing core bottlenecks, structural paradigms, and concrete outcomes."
             else:
-                tldr = f"A strategic breakdown of {title}, analyzing core bottlenecks, structural paradigms, and concrete outcomes."
-        else:
-            tldr = f"A strategic breakdown of {title} and its foundational engineering principles."
+                tldr = f"A strategic breakdown of {title} and its foundational engineering principles."
+    tldr = _clean_json_leak(tldr)
 
     normalized_sections = []
     for idx, s in enumerate(sections):
         heading = (s.get("heading") or f"Section {idx + 1}").strip()
+        heading = _clean_json_leak(heading)
         kicker = s.get("kicker")
-        if not kicker:
+        if not kicker or kicker.startswith("{"):
             kicker = f"PART {str(idx + 1).zfill(2)} // {heading.upper()[:24]}"
+        kicker = _clean_json_leak(kicker)
 
         content = (s.get("content") or "").strip()
+        content = _clean_json_leak(content)
         callout = s.get("callout")
         code_snippet = s.get("code_snippet")
         comparison_table = s.get("comparison_table")
+
+        list_items = s.get("list_items") or s.get("key_takeaways") or s.get("bullet_points")
+        normalized_list_items = []
+        if isinstance(list_items, list):
+            normalized_list_items = [str(it).strip() for it in list_items if str(it).strip()]
 
         normalized_sections.append({
             "kicker": kicker,
@@ -76,6 +141,7 @@ def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dic
             "callout": callout,
             "code_snippet": code_snippet,
             "comparison_table": comparison_table,
+            "list_items": normalized_list_items,
         })
 
     tags = draft.get("tags") or ["Architecture", "Engineering", "Systems"]
@@ -91,22 +157,174 @@ def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dic
     }
 
 
+def repair_truncated_json(raw: str) -> Any:
+    """Attempt to repair truncated or unclosed JSON from LLM output."""
+    start = raw.find('{')
+    if start == -1:
+        return None
+    s = raw[start:].strip()
+    if s.endswith("```"):
+        s = s[:-3].strip()
+
+    # Try direct parse
+    try:
+        return json.loads(s)
+    except Exception:
+        pass
+
+    # Scan unescaped quotes and brackets
+    in_string = False
+    escape = False
+    stack = []
+
+    for ch in s:
+        if escape:
+            escape = False
+            continue
+        if ch == '\\':
+            escape = True
+            continue
+        if ch == '"':
+            in_string = not in_string
+            continue
+        if not in_string:
+            if ch in ('{', '['):
+                stack.append(ch)
+            elif ch in ('}', ']'):
+                if stack:
+                    stack.pop()
+
+    closing = '"' if in_string else ''
+    for opener in reversed(stack):
+        closing += '}' if opener == '{' else ']'
+
+    try:
+        return json.loads(s + closing)
+    except Exception:
+        pass
+
+    # If simple closing failed, step backwards to last complete key/value separator
+    for trim_point in range(len(s), max(0, len(s) - 800), -1):
+        sub = s[:trim_point]
+        in_str = False
+        esc = False
+        st = []
+        for ch in sub:
+            if esc:
+                esc = False
+                continue
+            if ch == '\\':
+                esc = True
+                continue
+            if ch == '"':
+                in_str = not in_str
+                continue
+            if not in_str:
+                if ch in ('{', '['):
+                    st.append(ch)
+                elif ch in ('}', ']'):
+                    if st:
+                        st.pop()
+        cl = '"' if in_str else ''
+        for op in reversed(st):
+            cl += '}' if op == '{' else ']'
+        try:
+            return json.loads(sub + cl)
+        except Exception:
+            continue
+
+    return None
+
+
+def extract_json_heuristic(text: str) -> Dict[str, Any]:
+    """Extract editorial components via regex when JSON cannot be parsed."""
+    draft = {}
+    title_m = re.search(r'"title"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', text)
+    if title_m:
+        try:
+            draft["title"] = json.loads(f'"{title_m.group(1)}"')
+        except Exception:
+            draft["title"] = title_m.group(1)
+
+    sub_m = re.search(r'"subtitle"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', text)
+    if sub_m:
+        try:
+            draft["subtitle"] = json.loads(f'"{sub_m.group(1)}"')
+        except Exception:
+            draft["subtitle"] = sub_m.group(1)
+
+    rt_m = re.search(r'"reading_time"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', text)
+    if rt_m:
+        draft["reading_time"] = rt_m.group(1)
+
+    tldr_m = re.search(r'"tldr"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', text)
+    if tldr_m:
+        try:
+            draft["tldr"] = json.loads(f'"{tldr_m.group(1)}"')
+        except Exception:
+            draft["tldr"] = tldr_m.group(1)
+
+    # Extract sections
+    sections = []
+    sec_pattern = re.compile(
+        r'\{\s*"kicker":\s*"([^"]*)",\s*"heading":\s*"([^"]*)",\s*"content":\s*"((?:[^"\\]|\\.)*?)"',
+        re.DOTALL,
+    )
+    for m in sec_pattern.finditer(text):
+        content_val = m.group(3)
+        try:
+            content_val = json.loads(f'"{content_val}"')
+        except Exception:
+            content_val = content_val.replace('\\n', '\n').replace('\\"', '"')
+        sections.append({
+            "kicker": m.group(1),
+            "heading": m.group(2),
+            "content": content_val,
+        })
+
+    if sections:
+        draft["sections"] = sections
+
+    return draft
+
+
 def _extract_json(text: str) -> Dict[str, Any]:
-    """Extract JSON object from LLM response string."""
+    """Extract JSON object from LLM response string with automatic repair and fallback."""
     text_clean = text.strip()
     match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text_clean, re.DOTALL)
     if match:
         text_clean = match.group(1).strip()
+    elif text_clean.startswith("```json") or text_clean.startswith("```"):
+        text_clean = re.sub(r"^```(?:json)?\s*", "", text_clean)
+        text_clean = re.sub(r"\s*```$", "", text_clean).strip()
+
+    # 1. Direct JSON parse
     try:
         parsed = json.loads(text_clean)
         return _normalize_editorial_draft(parsed, raw_text=text_clean)
     except Exception:
-        fallback = {
-            "title": "Generated Architectural Essay",
-            "sections": [{"heading": "Overview", "content": text_clean}],
-            "tags": ["Architecture"],
-        }
-        return _normalize_editorial_draft(fallback, raw_text=text_clean)
+        pass
+
+    # 2. Automated truncated JSON repair
+    repaired = repair_truncated_json(text_clean)
+    if repaired and isinstance(repaired, dict) and repaired.get("sections"):
+        logger.info("Successfully repaired truncated LLM JSON response.")
+        return _normalize_editorial_draft(repaired, raw_text=text_clean)
+
+    # 3. Regex heuristic extraction
+    heuristic = extract_json_heuristic(text_clean)
+    if heuristic and (heuristic.get("sections") or heuristic.get("title")):
+        logger.info("Extracted editorial structure via regex heuristic parser.")
+        return _normalize_editorial_draft(heuristic, raw_text=text_clean)
+
+    # 4. Ultimate fallback (clean text so raw JSON syntax is never shown)
+    clean_prose = _clean_json_leak(text_clean)
+    fallback = {
+        "title": "Generated Architectural Essay",
+        "sections": [{"heading": "Overview", "content": clean_prose.strip()}],
+        "tags": ["Architecture"],
+    }
+    return _normalize_editorial_draft(fallback, raw_text=text_clean)
 
 
 def get_brand_settings() -> Dict[str, str]:

@@ -39,6 +39,17 @@ def render_editorial_markdown(draft: Dict[str, Any], brand: Dict[str, str]) -> s
         md_lines.append(f"## {h_text}\n")
         md_lines.append(f"{s.get('content', '')}\n")
 
+        # Structured List Items / Takeaways
+        list_items = s.get("list_items")
+        if isinstance(list_items, list) and list_items:
+            clean_items = [str(item).strip() for item in list_items if str(item).strip()]
+            if clean_items:
+                md_lines.append("> [!TIP]")
+                md_lines.append("> **Key Architectural Highlights:**")
+                for item in clean_items:
+                    md_lines.append(f"> - {item}")
+                md_lines.append("")
+
         # Callout Quote with GFM alert
         if s.get("callout"):
             call = s["callout"]

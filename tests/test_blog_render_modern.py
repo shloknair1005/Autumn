@@ -204,3 +204,61 @@ def test_get_brand_settings_defaults_and_db():
     assert "brand_handle" in settings
     assert "author_name" in settings
     assert "newsletter_url" in settings
+
+
+def test_render_editorial_html_lists_and_inline_formatting(sample_brand):
+    """Test that markdown bullet lists and numbered lists render cleanly as HTML list elements."""
+    draft = {
+        "title": "Architectural Patterns for Agentic Systems",
+        "subtitle": "Engineering robust execution graphs",
+        "reading_time": "6 min read",
+        "tldr": "A breakdown of architectural patterns.",
+        "sections": [
+            {
+                "kicker": "SECTION 01",
+                "heading": "Core Tenets",
+                "content": (
+                    "Enterprise AI platforms require three foundational layers:\n"
+                    "- **Bronze Layer:** Raw unstructured logs and raw embeddings.\n"
+                    "- *Silver Layer:* Cleaned and resolved entity graphs with `strict` schema contracts.\n"
+                    "- **Gold Layer:** Governed agentic inference endpoints.\n\n"
+                    "Execution follows these sequential steps:\n"
+                    "1. Ingest event payload.\n"
+                    "2. Verify cryptographic signature.\n"
+                    "3. Dispatch to worker pool."
+                ),
+                "list_items": [
+                    "Guaranteed exactly-once event semantics",
+                    "Deterministic rollback on agent execution failure"
+                ]
+            }
+        ]
+    }
+
+    html_out = render_editorial_html(draft, sample_brand)
+    md_out = render_editorial_markdown(draft, sample_brand)
+
+    # Bullet list checks
+    assert '<ul class="editorial-list">' in html_out
+    assert '<li><strong>Bronze Layer:</strong> Raw unstructured logs and raw embeddings.</li>' in html_out
+    assert '<li><em>Silver Layer:</em> Cleaned and resolved entity graphs with <code>strict</code> schema contracts.</li>' in html_out
+    assert '<li><strong>Gold Layer:</strong> Governed agentic inference endpoints.</li>' in html_out
+
+    # Numbered list checks
+    assert '<ol class="editorial-numbered-list">' in html_out
+    assert '<li>Ingest event payload.</li>' in html_out
+    assert '<li>Verify cryptographic signature.</li>' in html_out
+    assert '<li>Dispatch to worker pool.</li>' in html_out
+
+    # Structured list_items / takeaways card
+    assert '<div class="editorial-takeaways-card">' in html_out
+    assert "Key Architectural Highlights" in html_out
+    assert "Guaranteed exactly-once event semantics" in html_out
+    assert "Deterministic rollback on agent execution failure" in html_out
+
+    # Markdown checks
+    assert "> [!TIP]" in md_out
+    assert "> **Key Architectural Highlights:**" in md_out
+    assert "> - Guaranteed exactly-once event semantics" in md_out
+    assert "- **Bronze Layer:** Raw unstructured logs and raw embeddings." in md_out
+

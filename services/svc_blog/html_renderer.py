@@ -1,8 +1,97 @@
 """Modern Data 101 editorial HTML builder."""
 
 import html
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List
+
+
+def format_inline_markdown(text: str) -> str:
+    """Format inline markdown formatting: bold, italic, and code."""
+    s = html.escape(text)
+    # Bold: **text** or __text__
+    s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+    s = re.sub(r"__(.+?)__", r"<strong>\1</strong>", s)
+    # Inline code: `code`
+    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    # Italic: *text* or _text_ (not inside words)
+    s = re.sub(r"(?<!\w)\*([^*]+?)\*(?!\w)", r"<em>\1</em>", s)
+    s = re.sub(r"(?<!\w)_([^_]+?)_(?!\w)", r"<em>\1</em>", s)
+    return s
+
+
+def format_content_to_html(raw_content: str) -> str:
+    """Convert raw section content with markdown lists and paragraphs into publication-grade HTML."""
+    if not raw_content or not raw_content.strip():
+        return ""
+
+    blocks = [b.strip() for b in raw_content.split("\n\n") if b.strip()]
+    html_parts = []
+
+    for block in blocks:
+        lines = block.split("\n")
+
+        # Check if block has list items
+        has_bullet = any(re.match(r"^\s*[-*•]\s+", line) for line in lines)
+        has_numbered = any(re.match(r"^\s*\d+[\.)]\s+", line) for line in lines)
+
+        if not (has_bullet or has_numbered):
+            # Pure paragraph
+            p_text = " ".join(line.strip() for line in lines if line.strip())
+            if p_text:
+                html_parts.append(f"<p>{format_inline_markdown(p_text)}</p>")
+            continue
+
+        # Mixed block or list block: parse lines
+        current_prose: List[str] = []
+        current_list: List[str] = []
+        list_type = None  # "ul" or "ol"
+
+        def flush_prose():
+            if current_prose:
+                p_text = " ".join(current_prose)
+                html_parts.append(f"<p>{format_inline_markdown(p_text)}</p>")
+                current_prose.clear()
+
+        def flush_list():
+            nonlocal list_type
+            if current_list:
+                cls = "editorial-list" if list_type == "ul" else "editorial-numbered-list"
+                items_html = "".join(f"<li>{format_inline_markdown(item)}</li>" for item in current_list)
+                html_parts.append(f'<{list_type} class="{cls}">{items_html}</{list_type}>')
+                current_list.clear()
+                list_type = None
+
+        for line in lines:
+            line_str = line.strip()
+            bullet_m = re.match(r"^[-*•]\s+(.*)", line_str)
+            num_m = re.match(r"^\d+[\.)]\s+(.*)", line_str)
+
+            if bullet_m:
+                flush_prose()
+                if list_type and list_type != "ul":
+                    flush_list()
+                list_type = "ul"
+                current_list.append(bullet_m.group(1))
+            elif num_m:
+                flush_prose()
+                if list_type and list_type != "ol":
+                    flush_list()
+                list_type = "ol"
+                current_list.append(num_m.group(1))
+            else:
+                if list_type:
+                    if line_str:
+                        flush_list()
+                        current_prose.append(line_str)
+                else:
+                    if line_str:
+                        current_prose.append(line_str)
+
+        flush_prose()
+        flush_list()
+
+    return "\n".join(html_parts)
 
 
 def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
@@ -34,7 +123,7 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
             <span class="tldr-icon">💡</span>
             <span class="tldr-title">Executive Architectural Summary</span>
           </div>
-          <p class="tldr-body">{html.escape(tldr)}</p>
+          <p class="tldr-body">{format_inline_markdown(tldr)}</p>
         </div>
         """
 
@@ -48,22 +137,37 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
         h = html.escape(s.get("heading", ""))
 
         raw_content = s.get("content", "")
-        # Format paragraphs
-        paragraphs = [p.strip() for p in raw_content.split("\n\n") if p.strip()]
-        if not paragraphs:
-            paragraphs = [raw_content] if raw_content else []
-        content_html = "".join(f"<p>{html.escape(p).replace(chr(10), '<br>')}</p>" for p in paragraphs)
+        content_html = format_content_to_html(raw_content)
+
+        # Structured List Items / Takeaways Card
+        list_html = ""
+        list_items = s.get("list_items")
+        if isinstance(list_items, list) and list_items:
+            clean_items = [str(item).strip() for item in list_items if str(item).strip()]
+            if clean_items:
+                items_li = "".join(f"<li>{format_inline_markdown(item)}</li>" for item in clean_items)
+                list_html = f"""
+                <div class="editorial-takeaways-card">
+                  <div class="takeaways-header">
+                    <span class="takeaways-icon">📌</span>
+                    <span class="takeaways-title">Key Architectural Highlights</span>
+                  </div>
+                  <ul class="editorial-list">
+                    {items_li}
+                  </ul>
+                </div>
+                """
 
         # Callout Quote
         callout_html = ""
         if s.get("callout"):
             call = s["callout"]
-            c_type = call.get("type", "insight").lower()
+            c_type = (call.get("type") or "insight").lower()
             quote = call.get("quote", "")
             callout_html = f"""
             <blockquote class="editorial-callout {html.escape(c_type)}">
               <span class="callout-tag">{html.escape(c_type.upper())}</span>
-              <p>"{html.escape(quote)}"</p>
+              <p>"{format_inline_markdown(quote)}"</p>
             </blockquote>
             """
 
@@ -91,8 +195,8 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
             headers = tbl.get("headers", [])
             rows = tbl.get("rows", [])
             if headers and rows:
-                th_html = "".join(f"<th>{html.escape(str(th))}</th>" for th in headers)
-                tr_html = "".join("<tr>" + "".join(f"<td>{html.escape(str(cell))}</td>" for cell in r) + "</tr>" for r in rows)
+                th_html = "".join(f"<th>{format_inline_markdown(str(th))}</th>" for th in headers)
+                tr_html = "".join("<tr>" + "".join(f"<td>{format_inline_markdown(str(cell))}</td>" for cell in r) + "</tr>" for r in rows)
                 table_html = f"""
                 <div class="table-wrap">
                   <table class="editorial-table">
@@ -122,6 +226,7 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
           {kicker_html}
           <h2 class="section-title">{h}</h2>
           <div class="section-body">{content_html}</div>
+          {list_html}
           {callout_html}
           {code_html}
           {table_html}
@@ -343,6 +448,67 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
       line-height: 1.8;
       color: var(--text-body);
       margin-bottom: 20px;
+    }}
+    .section-body code, .editorial-list code, .editorial-numbered-list code, .editorial-table code {{
+      font-family: "JetBrains Mono", monospace;
+      background: #F1F5F9;
+      color: #0F172A;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.88em;
+      border: 1px solid #E2E8F0;
+    }}
+    .section-body strong, .editorial-list strong, .editorial-numbered-list strong {{
+      font-weight: 700;
+      color: var(--text-main);
+    }}
+    .editorial-list, .editorial-numbered-list {{
+      margin: 18px 0 24px 28px;
+      font-family: "Newsreader", Georgia, serif;
+      font-size: 1.22rem;
+      line-height: 1.8;
+      color: var(--text-body);
+    }}
+    .editorial-list {{
+      list-style-type: disc;
+    }}
+    .editorial-numbered-list {{
+      list-style-type: decimal;
+    }}
+    .editorial-list li, .editorial-numbered-list li {{
+      margin-bottom: 10px;
+      padding-left: 6px;
+    }}
+    .editorial-takeaways-card {{
+      background: #F8FAFC;
+      border: 1px solid var(--border-stone);
+      border-left: 4px solid var(--accent-emerald);
+      border-radius: 8px;
+      padding: 20px 24px;
+      margin: 28px 0;
+    }}
+    .takeaways-header {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: "Plus Jakarta Sans", sans-serif;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: #0F172A;
+      margin-bottom: 12px;
+    }}
+    .takeaways-icon {{
+      font-size: 1.1rem;
+    }}
+    .takeaways-title {{
+      letter-spacing: -0.01em;
+    }}
+    .editorial-takeaways-card .editorial-list {{
+      margin: 0 0 0 20px;
+      font-size: 1.14rem;
+    }}
+    .editorial-takeaways-card .editorial-list li {{
+      margin-bottom: 8px;
     }}
     .editorial-callout {{
       background: #F8FAFC;
