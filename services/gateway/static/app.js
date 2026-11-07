@@ -321,6 +321,33 @@ document.addEventListener("DOMContentLoaded", () => {
                             }
                         }
 
+                        // Extract figure captions from mdContent if present
+                        const figureCaptions = [];
+                        if (mdContent) {
+                            const figRegex = /\*Figure\s+(\d+):\s*([^*]+)\*/g;
+                            let match;
+                            while ((match = figRegex.exec(mdContent)) !== null) {
+                                figureCaptions.push({ index: parseInt(match[1], 10), caption: match[2].trim() });
+                            }
+                        }
+
+                        function getArchetypeBadge(caption, name) {
+                            const text = ((caption || "") + " " + (name || "")).toLowerCase();
+                            if (text.includes("pipeline") || text.includes("funnel") || text.includes("continuous") || text.includes("layer")) {
+                                return { label: "PIPELINE", cls: "badge-pipeline" };
+                            }
+                            if (text.includes("anti_pattern") || text.includes("anti-pattern") || text.includes("vs") || text.includes("contrast") || text.includes("trap") || text.includes("paradigm")) {
+                                return { label: "CONTRAST", cls: "badge-contrast" };
+                            }
+                            if (text.includes("decision") || text.includes("matrix") || text.includes("tree") || text.includes("branch")) {
+                                return { label: "DECISION MATRIX", cls: "badge-decision" };
+                            }
+                            if (text.includes("metric") || text.includes("stats") || text.includes("roi") || text.includes("impact")) {
+                                return { label: "METRICS", cls: "badge-metrics" };
+                            }
+                            return { label: "ARCHITECTURE", cls: "badge-general" };
+                        }
+
                         let infographicsHtml = "";
                         if (blogInfographics.length > 0) {
                             blogInfographics.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
@@ -331,14 +358,23 @@ document.addEventListener("DOMContentLoaded", () => {
                                         <span class="gallery-hint">Rendered inline in publication • Click to inspect high-res</span>
                                     </div>
                                     <div class="carousel-preview-gallery">
-                                        ${blogInfographics.map((s, idx) => `
-                                            <div class="carousel-slide-thumb">
-                                                <span class="slide-thumb-label">Figure ${idx + 1}</span>
-                                                <a href="${s.url}" target="_blank" title="Click to inspect full resolution">
-                                                    <img src="${s.url}" alt="${escapeHtml(s.name)}" class="slide-preview-img" loading="lazy">
-                                                </a>
-                                            </div>
-                                        `).join("")}
+                                        ${blogInfographics.map((s, idx) => {
+                                            const figNum = idx + 1;
+                                            const figMeta = figureCaptions.find(f => f.index === figNum) || { caption: `Figure ${figNum} Architectural Diagram` };
+                                            const badge = getArchetypeBadge(figMeta.caption, s.name);
+                                            return `
+                                                <div class="carousel-slide-thumb anthropic-figure-card">
+                                                    <div class="figure-thumb-top">
+                                                        <span class="slide-thumb-label">Figure ${figNum}</span>
+                                                        <span class="anthropic-diagram-badge ${badge.cls}">${badge.label}</span>
+                                                    </div>
+                                                    <a href="${s.url}" target="_blank" title="Click to inspect full resolution (${escapeHtml(figMeta.caption)})">
+                                                        <img src="${s.url}" alt="${escapeHtml(figMeta.caption)}" class="slide-preview-img" loading="lazy">
+                                                    </a>
+                                                    <div class="figure-thumb-caption" title="${escapeHtml(figMeta.caption)}">${escapeHtml(figMeta.caption)}</div>
+                                                </div>
+                                            `;
+                                        }).join("")}
                                     </div>
                                 </div>
                             `;

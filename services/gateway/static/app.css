@@ -445,6 +445,77 @@ textarea:focus, .text-input:focus {
     border-color: var(--accent);
 }
 
+/* Anthropic Infographics & Diagram Card Styles */
+.anthropic-figure-card {
+    background: rgba(30, 41, 59, 0.4);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 8px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.anthropic-figure-card:hover {
+    border-color: rgba(200, 90, 50, 0.6);
+    box-shadow: 0 4px 14px rgba(200, 90, 50, 0.15);
+}
+
+.figure-thumb-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    margin-bottom: 6px;
+    padding: 0 2px;
+}
+
+.anthropic-diagram-badge {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(200, 90, 50, 0.15);
+    border: 1px solid rgba(200, 90, 50, 0.4);
+    color: #E07A5F;
+}
+
+.anthropic-diagram-badge.badge-pipeline {
+    background: rgba(46, 125, 50, 0.18);
+    border-color: rgba(46, 125, 50, 0.5);
+    color: #81C784;
+}
+
+.anthropic-diagram-badge.badge-contrast {
+    background: rgba(224, 122, 95, 0.2);
+    border-color: rgba(224, 122, 95, 0.55);
+    color: #FFAB91;
+}
+
+.anthropic-diagram-badge.badge-decision {
+    background: rgba(200, 90, 50, 0.18);
+    border-color: rgba(200, 90, 50, 0.5);
+    color: #FFB74D;
+}
+
+.anthropic-diagram-badge.badge-metrics {
+    background: rgba(20, 184, 166, 0.18);
+    border-color: rgba(20, 184, 166, 0.5);
+    color: #5EEAD4;
+}
+
+.figure-thumb-caption {
+    font-size: 0.72rem;
+    color: var(--text-secondary);
+    margin-top: 6px;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 260px;
+    width: 100%;
+}
+
 .video-preview-wrapper {
     margin: 12px 0 16px 0;
     max-width: 380px;
