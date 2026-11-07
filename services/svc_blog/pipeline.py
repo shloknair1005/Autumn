@@ -109,6 +109,31 @@ def _extract_json(text: str) -> Dict[str, Any]:
         return _normalize_editorial_draft(fallback, raw_text=text_clean)
 
 
+def get_brand_settings() -> Dict[str, str]:
+    """Retrieve brand and author settings with Modern Data 101 fallbacks."""
+    defaults = {
+        "brand_name": "Modern Data 101",
+        "brand_handle": "@moderndata101",
+        "author_name": "Data Platform Architect",
+        "brand_bio": "Breaking down complex data engineering and enterprise AI systems.",
+        "newsletter_url": "https://moderndata101.substack.com",
+    }
+    try:
+        from shared.db import connect
+        conn = connect()
+        cur = conn.execute(
+            "SELECT key, value FROM settings WHERE key IN ('brand_name', 'brand_handle', 'author_name', 'brand_bio', 'newsletter_url');"
+        )
+        for r in cur.fetchall():
+            val = (r["value"] or "").strip()
+            if val:
+                defaults[r["key"]] = val
+        conn.close()
+    except Exception:
+        pass
+    return defaults
+
+
 def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic", opts: Dict[str, Any] = None) -> Dict[str, Any]:
     """Execute blog generation pipeline and save Markdown and HTML files."""
     opts = opts or {}
@@ -194,7 +219,8 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
                 logger.warning(f"Infographic rendering request failed (service isolation active): {e}")
 
     draft["rendered_infographics"] = rendered_infographics
-    rendered = strategy.render(draft)
+    brand = get_brand_settings()
+    rendered = strategy.render(draft, brand=brand)
 
     job_dir = DATA_DIR / "jobs" / job_id
     job_dir.mkdir(parents=True, exist_ok=True)

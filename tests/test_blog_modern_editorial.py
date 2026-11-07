@@ -153,16 +153,17 @@ def test_template_render_incorporates_modern_editorial_elements():
     assert "# What is an AI Operating System?" in md
     assert "*A data platform architect's guide to enterprise intelligence*" in md
     assert "**7 min read**" in md
-    assert "> **TL;DR:** An AI OS abstracts business logic" in md
+    assert "Executive Architectural Summary:" in md
+    assert "An AI OS abstracts business logic" in md
     assert "## [PART 01 // CORE ARCHITECTURE] The Five Architectural Pillars" in md
-    assert "> **Insight:** *An AI tool answers questions; an AI OS runs business behavior.*" in md
+    assert "An AI tool answers questions; an AI OS runs business behavior." in md
     assert "```python" in md
     assert "| Type | Tool | AI OS |" in md
 
     # HTML assertions
     assert "What is an AI Operating System?" in html_content
     assert "7 min read" in html_content
-    assert "Executive TL;DR:" in html_content
+    assert "Executive Architectural Summary" in html_content
     assert "PART 01 // CORE ARCHITECTURE" in html_content
     assert "editorial-callout" in html_content
     assert "editorial-table" in html_content
