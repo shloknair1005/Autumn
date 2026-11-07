@@ -14,7 +14,7 @@ class HowToTemplate:
         system = (
             "You are a technical educator and systems architect in the style of Modern Data 101.\n"
             "You turn technical guides into comprehensive, publication-grade implementation blueprints "
-            "(1,500 - 2,200 words across 5-7 structured steps) that walk engineers through building resilient architectures.\n\n"
+            "(800 - 1,200 words across 3-4 structured, high-impact steps) that walk engineers through building resilient architectures.\n\n"
             "Always respond with pure valid JSON matching this schema:\n"
             "{\n"
             '  "title": "How to Build an AI Operating System: An Architectural Guide",\n'
@@ -66,7 +66,7 @@ class HowToTemplate:
             "  ],\n"
             '  "tags": ["Tutorial", "Architecture", "Engineering"]\n'
             "}\n\n"
-            "Provide 5 to 7 detailed sequential steps. Include actionable code snippets, guardrail tables, and at least 1 Anthropic architectural diagram (pipeline or decision_matrix).\n"
+            "Provide 3 to 4 concise, high-signal sequential steps (800 - 1,200 words total). Keep explanations dense and actionable without conversational filler. Include actionable code snippets, guardrail tables, and at least 1 Anthropic architectural diagram (pipeline or decision_matrix).\n"
             "Do not include markdown code block quotes around the JSON."
         )
         instructions = template_body or (

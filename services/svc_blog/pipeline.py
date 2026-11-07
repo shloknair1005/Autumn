@@ -5,7 +5,7 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, List, Optional
 import httpx
 
 from shared.config import DATA_DIR, PORTS
@@ -23,23 +23,93 @@ logger = logging.getLogger("svc_blog.pipeline")
 
 def _clean_json_leak(val: str) -> str:
     """Strip leaked raw JSON syntax if present in human-facing text."""
-    if not val or not val.strip():
+    if not val or not str(val).strip():
         return ""
-    text = val.strip()
-    if text.startswith("{") or text.startswith("```"):
+    text = str(val).strip()
+    if text.startswith("{") or text.startswith("```") or '"title":' in text or '"sections":' in text:
         text = re.sub(r"^```(?:json)?\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
-        # If it looks like raw json, try to extract a clean string from quotes or strip json syntax
+        # 1. If it has full sections content inside, extract all content paragraphs!
+        contents = re.findall(r'"content"\s*:\s*"((?:[^"\\]|\\.)*?)"', text, re.DOTALL)
+        if contents:
+            clean_paras = []
+            for c in contents:
+                try:
+                    clean_paras.append(json.loads(f'"{c}"'))
+                except Exception:
+                    clean_paras.append(c.replace('\\n', '\n').replace('\\"', '"'))
+            return "\n\n".join(clean_paras)
+        # 2. Try single field quote / tldr / title extraction
         m = re.search(r'"(?:content|tldr|title|quote)":\s*"((?:[^"\\]|\\.)*?)"', text)
         if m:
             try:
                 return json.loads(f'"{m.group(1)}"')
             except Exception:
                 return m.group(1).replace('\\n', '\n').replace('\\"', '"')
-        # Otherwise strip outer braces and quotes
+        # 3. Otherwise strip outer braces, quotes, and json labels
         text = re.sub(r'["{}\[\]]', '', text)
         text = re.sub(r'(?:title|subtitle|reading_time|tldr|kicker|heading|content|sections):\s*', '', text)
     return text.strip()
+
+
+def _parse_markdown_draft(text: str) -> Optional[Dict[str, Any]]:
+    """Parse pure markdown text into a structured editorial draft when LLM produces markdown."""
+    if not ("#" in text or "##" in text):
+        return None
+    lines = text.split("\n")
+    title = ""
+    subtitle = ""
+    tldr = ""
+    sections = []
+    current_sec = None
+
+    for line in lines:
+        line_str = line.strip()
+        if not line_str:
+            continue
+        if line_str.startswith("# ") and not title:
+            title = line_str[2:].strip()
+        elif line_str.startswith("## "):
+            if current_sec:
+                sections.append(current_sec)
+            sec_heading = line_str[3:].strip()
+            kicker = ""
+            m = re.match(r'(?:\[(.*?)\]|(.*?)\s*//)\s*(.*)', sec_heading)
+            if m:
+                kicker = m.group(1) or m.group(2) or ""
+                sec_heading = m.group(3).strip()
+            current_sec = {
+                "kicker": kicker.strip(),
+                "heading": sec_heading.strip(),
+                "content": "",
+            }
+        elif current_sec:
+            if not current_sec["content"] and re.match(r'^(?:Step|Part|Pillar|\d+[\.:])\s+', line_str, re.IGNORECASE):
+                # The line above was a kicker, this line is the heading
+                if not current_sec["kicker"]:
+                    current_sec["kicker"] = current_sec["heading"]
+                current_sec["heading"] = line_str
+                continue
+            if current_sec["content"]:
+                current_sec["content"] += "\n\n" + line_str
+            else:
+                current_sec["content"] = line_str
+        elif line_str.startswith("> ") and not tldr:
+            tldr += " " + line_str[2:].strip()
+        elif line_str.startswith("*") and line_str.endswith("*") and not subtitle:
+            subtitle = line_str.strip("*").strip()
+
+    if current_sec:
+        sections.append(current_sec)
+
+    if sections or title:
+        return {
+            "title": title or "Architectural Essay",
+            "subtitle": subtitle,
+            "tldr": tldr.strip(),
+            "sections": sections,
+        }
+    return None
 
 
 def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dict[str, Any]:
@@ -58,6 +128,18 @@ def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dic
     title = _clean_json_leak(title)
 
     sections = draft.get("sections") or []
+
+    # If sections is 1 element and its content contains leaked JSON, unpack it!
+    if len(sections) == 1 and ('"sections":' in str(sections[0].get("content", "")) or '"heading":' in str(sections[0].get("content", ""))):
+        unpacked = extract_json_heuristic(str(sections[0].get("content", "")))
+        if unpacked and unpacked.get("sections"):
+            sections = unpacked["sections"]
+            if unpacked.get("title") and (not title or title == "Generated Architectural Essay"):
+                title = unpacked["title"]
+            if unpacked.get("subtitle") and not subtitle:
+                subtitle = unpacked["subtitle"]
+            if unpacked.get("tldr") and not tldr:
+                tldr = unpacked["tldr"]
 
     if not sections and raw_text:
         sections = [{"heading": "Overview", "content": _clean_json_leak(raw_text.strip())}]
@@ -282,6 +364,29 @@ def extract_json_heuristic(text: str) -> Dict[str, Any]:
             "content": content_val,
         })
 
+    if not sections:
+        # Match section-like blocks regardless of property order
+        raw_sections = re.findall(r'\{[^{}]*?"heading"\s*:\s*"[^"]*?"[^{}]*?"content"\s*:\s*"[^"]*?"[^{}]*?\}', text, re.DOTALL)
+        for sec_str in raw_sections:
+            h_m = re.search(r'"heading"\s*:\s*"((?:[^"\\]|\\.)*?)"', sec_str)
+            c_m = re.search(r'"content"\s*:\s*"((?:[^"\\]|\\.)*?)"', sec_str, re.DOTALL)
+            k_m = re.search(r'"kicker"\s*:\s*"((?:[^"\\]|\\.)*?)"', sec_str)
+            if h_m and c_m:
+                try:
+                    h_val = json.loads(f'"{h_m.group(1)}"')
+                except Exception:
+                    h_val = h_m.group(1)
+                try:
+                    c_val = json.loads(f'"{c_m.group(1)}"')
+                except Exception:
+                    c_val = c_m.group(1).replace('\\n', '\n').replace('\\"', '"')
+                k_val = k_m.group(1) if k_m else ""
+                sections.append({
+                    "kicker": k_val,
+                    "heading": h_val,
+                    "content": c_val,
+                })
+
     if sections:
         draft["sections"] = sections
 
@@ -317,11 +422,17 @@ def _extract_json(text: str) -> Dict[str, Any]:
         logger.info("Extracted editorial structure via regex heuristic parser.")
         return _normalize_editorial_draft(heuristic, raw_text=text_clean)
 
-    # 4. Ultimate fallback (clean text so raw JSON syntax is never shown)
+    # 4. Native Markdown parser fallback
+    md_draft = _parse_markdown_draft(text_clean)
+    if md_draft and (md_draft.get("sections") or md_draft.get("title")):
+        logger.info("Extracted editorial structure via markdown parser.")
+        return _normalize_editorial_draft(md_draft, raw_text=text_clean)
+
+    # 5. Ultimate fallback (clean text so raw JSON syntax is never shown)
     clean_prose = _clean_json_leak(text_clean)
     fallback = {
         "title": "Generated Architectural Essay",
-        "sections": [{"heading": "Overview", "content": clean_prose.strip()}],
+        "sections": [{"heading": "Architectural Breakdown", "content": clean_prose.strip()}],
         "tags": ["Architecture"],
     }
     return _normalize_editorial_draft(fallback, raw_text=text_clean)

@@ -49,11 +49,16 @@ if (Test-Path $PidFile) {
 }
 
 # 6. Start each service
+$LogsDir = Join-Path $RootDir "logs"
+if (-not (Test-Path $LogsDir)) { New-Item -ItemType Directory -Path $LogsDir | Out-Null }
+
 $Pids = @()
 Write-Host "Starting 9 microservices..." -ForegroundColor Cyan
 
 foreach ($svc in $Services) {
-    $proc = Start-Process -FilePath $VenvPython -ArgumentList "-m", "uvicorn", $svc.Module, "--port", $svc.Port, "--host", "127.0.0.1" -PassThru -WindowStyle Hidden
+    $outLog = Join-Path $LogsDir "$($svc.Name).log"
+    $errLog = Join-Path $LogsDir "$($svc.Name)_err.log"
+    $proc = Start-Process -FilePath $VenvPython -ArgumentList @("-m", "uvicorn", $svc.Module, "--port", "$($svc.Port)", "--host", "127.0.0.1") -WorkingDirectory $RootDir -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
     $Pids += $proc.Id
     Write-Host " -> Started $($svc.Name) on port $($svc.Port) (PID: $($proc.Id))" -ForegroundColor Green
 }

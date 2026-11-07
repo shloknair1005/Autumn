@@ -210,3 +210,61 @@ def test_extract_json_truncated_json_repair():
     assert '{\n  "title":' not in sec1["content"]
     assert '":' not in sec1["content"]
 
+
+def test_extract_json_from_user_mesh_truncated_sample():
+    """Test with the exact truncated sample from user's conversational AI mesh run."""
+    user_truncated = """{
+  "title": "How to Build a Multi-Agent Conversational AI Mesh",
+  "subtitle": "An engineering blueprint for sub-thought communication and enterprise-grade conversational infrastructure",
+  "reading_time": "9 min read",
+  "tldr": "This guide moves beyond single-node chatbots to architect a distributed 'Conversational AI Mesh.' By leveraging sub-thought acoustic transmission (Gibberlink) and governed enterprise frameworks (Haptik/Yellow.ai patterns), we create a system where LLM agents operate autonomously at machine speeds, communicating in non-human formats to reduce latency and token costs, while maintaining strict human-in-the-loop governance for external interactions.",
+  "sections": [
+    {
+      "kicker": "STEP 01 // ARCHITECTURAL FOUNDATION",
+      "heading": "Step 1: Decoupling the Turing Layer from the Execution Mesh",
+      "content": "Traditional chatbot architectures treat the user interface and the reasoning engine as a monolith. To build a resilient system, you must decouple the 'Turing Layer' from the 'Execution Mesh'.",
+      "callout": {
+        "type": "warning",
+        "quote": "Do not force internal agent communications to adhere to human-readable JSON or natural language standards if it introduces latency."
+      }
+    },
+    {
+      "kicker": "STEP 04 // MODEL SELECTION",
+      "heading": "Step 4: Leveraging Legacy Model Insights for Modern Stacks",
+      "content": "Historical models like Microsoft's DialoGPT provided crucial lessons in dialogue management. This dual-model approach ensures that we are not paying for 'human-like' capabilities when we only need"""
+
+    draft = _extract_json(user_truncated)
+    assert draft["title"] == "How to Build a Multi-Agent Conversational AI Mesh"
+    assert "sub-thought communication" in draft["subtitle"]
+    assert "Conversational AI Mesh" in draft["tldr"]
+    assert len(draft["sections"]) >= 2
+    assert draft["sections"][0]["heading"] == "Step 1: Decoupling the Turing Layer from the Execution Mesh"
+    assert "Traditional chatbot architectures" in draft["sections"][0]["content"]
+    assert "{" not in draft["sections"][0]["content"]
+
+
+def test_extract_json_from_pure_markdown():
+    """Test that pure markdown generation parses into title, subtitle, and sections."""
+    md_text = """# Building Resilient Autonomous Systems
+*A practical guide to distributed state engines*
+
+> [!NOTE]
+> Executive Architectural Summary: Modern architectures require decoupled execution state.
+
+## STEP 01 // INGESTION
+Step 1: Establishing the Unified Metadata Fabric
+In this step, we index all schema definitions across catalogs.
+
+## STEP 02 // EXECUTION
+Step 2: Activating the Sandboxed Agent Loop
+Here, we isolate every tool call into an ephemeral container.
+"""
+    draft = _extract_json(md_text)
+    assert draft["title"] == "Building Resilient Autonomous Systems"
+    assert "practical guide" in draft["subtitle"]
+    assert len(draft["sections"]) == 2
+    assert draft["sections"][0]["heading"] == "Step 1: Establishing the Unified Metadata Fabric"
+    assert "STEP 01" in draft["sections"][0]["kicker"]
+    assert "index all schema definitions" in draft["sections"][0]["content"]
+
+

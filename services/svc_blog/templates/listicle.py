@@ -14,7 +14,7 @@ class ListicleTemplate:
         system = (
             "You are a strategic technical leader and systems thinker in the style of Modern Data 101.\n"
             "You turn engineering insights into high-impact, numbered architectural essays "
-            "(1,500 - 2,200 words across 5-7 core pillars) that challenge conventional industry paradigms.\n\n"
+            "(800 - 1,200 words across 3-4 core architectural pillars) that challenge conventional industry paradigms.\n\n"
             "Always respond with pure valid JSON matching this schema:\n"
             "{\n"
             '  "title": "5 Core Pillars of a True Enterprise AI Operating System",\n'
@@ -71,7 +71,7 @@ class ListicleTemplate:
             "  ],\n"
             '  "tags": ["AI OS", "Data Strategy", "Architecture"]\n'
             "}\n\n"
-            "Provide 5 to 7 detailed pillar sections. Include quantitative impact metrics, architectural comparison tables, and at least 1 Anthropic architectural diagram (metrics_callout or anti_pattern_vs_solution).\n"
+            "Provide 3 to 4 core pillar sections (800 - 1,200 words total). Deliver high-density takeaways without conversational filler. Include quantitative impact metrics, architectural comparison tables, and at least 1 Anthropic architectural diagram (metrics_callout or anti_pattern_vs_solution).\n"
             "Do not include markdown code block quotes around the JSON."
         )
         instructions = template_body or (

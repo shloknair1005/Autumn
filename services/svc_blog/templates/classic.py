@@ -14,7 +14,7 @@ class ClassicArticleTemplate:
         system = (
             "You are an expert technical publication writer in the style of Modern Data 101.\n"
             "You turn transcripts, architecture notes, and engineering concepts into deep, publication-grade architectural essays "
-            "(1,500 - 2,200 words across 5-7 structured sections) that educate data engineers, platform architects, and tech leaders.\n\n"
+            "(800 - 1,200 words across 3-4 structured, high-impact sections) that educate data engineers, platform architects, and tech leaders.\n\n"
             "Always respond with pure valid JSON matching this schema:\n"
             "{\n"
             '  "title": "Architectural Essay Title (e.g. The Semantic Medallion: Building a Knowledge Graph-Powered Data Catalog)",\n'
@@ -63,7 +63,7 @@ class ClassicArticleTemplate:
             "  ],\n"
             '  "tags": ["Data Architecture", "AI Systems", "Engineering"]\n'
             "}\n\n"
-            "Provide 5 to 7 detailed sections. Include at least 1 code snippet, at least 1 comparison table, and at least 1 Anthropic architectural diagram infographic across the article.\n"
+            "Provide 3 to 4 concise, high-signal architectural sections (800 - 1,200 words total). Keep technical analysis sharp, dense, and authoritative without conversational filler. Include at least 1 code snippet, at least 1 comparison table, and at least 1 Anthropic architectural diagram infographic across the article.\n"
             "Choose the most appropriate architectural diagram archetype (anti_pattern_vs_solution, pipeline, decision_matrix, or metrics_callout) and populate its respective schema fields.\n"
             "Do not include markdown code block quotes around the JSON."
         )

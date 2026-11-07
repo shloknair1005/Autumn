@@ -23,3 +23,7 @@ htmlcov/
 data/
 *.sqlite3
 *.db
+
+# Logs
+*.log
+logs/
