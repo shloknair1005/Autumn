@@ -170,17 +170,55 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
             sec0 = sections[0].get("heading", "Strategic Focus") if sections else "Key Insight"
             sec1 = sections[1].get("heading", "Actionable Plan") if len(sections) > 1 else "Execution Approach"
             sec2 = sections[-1].get("heading", "Future Outlook") if len(sections) > 2 else "Measurable Value"
-            raw_infogs = [{
-                "type": "takeaway",
-                "title": f"Key Insights: {title}",
-                "caption": "Executive overview of core takeaways",
-                "section_target": 0,
-                "items": [
-                    {"label": "Core Premise", "description": sec0},
-                    {"label": "Execution", "description": sec1},
-                    {"label": "Impact", "description": sec2},
-                ],
-            }]
+            clean_title = title[:40] if title else "Architecture Overview"
+
+            if template_id == "how_to":
+                raw_infogs = [{
+                    "type": "pipeline",
+                    "title": f"Implementation Pipeline: {clean_title}",
+                    "caption": "Continuous progressive validation stages",
+                    "section_target": 0,
+                    "layers": [
+                        {"name": f"Stage 1: {sec0[:24]}", "desc": "Context ingestion and schema check", "status": "VERIFIED"},
+                        {"name": f"Stage 2: {sec1[:24]}", "desc": "Execution logic and state management", "status": "GATE"},
+                        {"name": f"Stage 3: {sec2[:24]}", "desc": "Production verification and guardrails", "status": "AUTO-MERGE"},
+                    ],
+                }]
+            elif template_id == "listicle":
+                raw_infogs = [{
+                    "type": "metrics_callout",
+                    "title": f"Core Impact Metrics: {clean_title}",
+                    "caption": "Empirical engineering outcomes across architectural pillars",
+                    "section_target": 0,
+                    "metrics": [
+                        {"value": ">2x", "label": "Velocity", "desc": f"Accelerated throughput in {sec0[:20]}"},
+                        {"value": "-40%", "label": "Incidents", "desc": f"Reduced failure modes in {sec1[:20]}"},
+                        {"value": "99.9%", "label": "Reliability", "desc": f"Measurable uptime and auditability in {sec2[:20]}"},
+                    ],
+                }]
+            else:
+                raw_infogs = [{
+                    "type": "anti_pattern_vs_solution",
+                    "title": f"Architectural Paradigm: {clean_title}",
+                    "caption": "Contrasting legacy anti-patterns with modern unified architectures",
+                    "section_target": 0,
+                    "anti_pattern": {
+                        "title": "Legacy / Anti-Pattern",
+                        "points": [
+                            f"Fragmented silos: {sec0[:28]}",
+                            "Context decay & handoff friction",
+                            "Brittle point integrations",
+                        ],
+                    },
+                    "solution": {
+                        "title": "Unified Solution Loop",
+                        "points": [
+                            f"Governed layer: {sec1[:28]}",
+                            "Single execution context window",
+                            f"Continuous impact: {sec2[:28]}",
+                        ],
+                    },
+                }]
 
         images_url = f"http://127.0.0.1:{PORTS['svc_images']}/infographic"
         for idx, spec in enumerate(raw_infogs, start=1):
@@ -195,6 +233,11 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
                             "title": spec.get("title", f"Infographic {idx}"),
                             "caption": spec.get("caption", ""),
                             "items": spec.get("items", []),
+                            "layers": spec.get("layers"),
+                            "anti_pattern": spec.get("anti_pattern"),
+                            "solution": spec.get("solution"),
+                            "nodes": spec.get("nodes"),
+                            "metrics": spec.get("metrics"),
                             "template": template_id,
                             "method": opts.get("image_method", "code_rendered"),
                         },

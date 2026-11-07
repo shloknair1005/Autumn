@@ -33,33 +33,41 @@ class ListicleTemplate:
             '      "code_snippet": {\n'
             '        "language": "python",\n'
             '        "filename": "context_resolver.py",\n'
-            '        "code": "class SemanticFabric:\n    def resolve(self, intent):\n        return self.graph.query(intent)"\n'
+            '        "code": "class SemanticFabric:\\n    def resolve(self, intent):\\n        return self.graph.query(intent)"\n'
             "      },\n"
             '      "comparison_table": {\n'
             '        "headers": ["Attribute", "Point Solutions / Chatbots", "Enterprise AI OS"],\n'
             '        "rows": [\n'
             '          ["Memory", "Session-bound text buffer", "Enterprise-wide semantic graph"],\n'
             '          ["Action", "Isolated webhook trigger", "Governed state machine with rollback"]\n'
-            "        ]\n"
+            '        ]\n'
             "      }\n"
             "    }\n"
             "  ],\n"
             '  "infographics": [\n'
             "    {\n"
-            '      "type": "stats",\n'
-            '      "title": "Pillar Impact Metrics",\n'
-            '      "caption": "Measurable ROI across architectural pillars",\n'
+            '      "type": "metrics_callout" or "anti_pattern_vs_solution",\n'
+            '      "title": "Architectural Impact Metrics / Core Trade-offs",\n'
+            '      "caption": "Empirical engineering outcomes across architectural pillars",\n'
             '      "section_target": 0,\n'
-            '      "items": [\n'
-            '        {"label": "Incident Reduction", "description": "85% fewer unhandled edge cases"},\n'
-            '        {"label": "Time to Value", "description": "10x faster agent deployment"},\n'
-            '        {"label": "Cost Savings", "description": "60% compute efficiency gain"}\n'
-            "      ]\n"
+            '      "metrics": [\n'
+            '        {"value": ">2x", "label": "Execution Velocity", "desc": "Faster completion without subagent handoffs"},\n'
+            '        {"value": "-40%", "label": "Incident Rate", "desc": "Fewer context collision failures in production"},\n'
+            '        {"value": "99.9%", "label": "Audit Traceability", "desc": "Complete end-to-end provenance verification"}\n'
+            '      ],\n'
+            '      "anti_pattern": {\n'
+            '        "title": "Fragmented Point Wrappers",\n'
+            '        "points": ["Scattered memory silos", "Zero audit trail", "Brittle fragile integrations"]\n'
+            '      },\n'
+            '      "solution": {\n'
+            '        "title": "Governed Enterprise AI Fabric",\n'
+            '        "points": ["Unified context graph", "Strict transactional rollback", "Autonomous resilience"]\n'
+            '      }\n'
             "    }\n"
             "  ],\n"
             '  "tags": ["AI OS", "Data Strategy", "Architecture"]\n'
             "}\n\n"
-            "Provide 5 to 7 detailed pillar sections. Include quantitative impact metrics and architectural comparison tables.\n"
+            "Provide 5 to 7 detailed pillar sections. Include quantitative impact metrics, architectural comparison tables, and at least 1 Anthropic architectural diagram (metrics_callout or anti_pattern_vs_solution).\n"
             "Do not include markdown code block quotes around the JSON."
         )
         instructions = template_body or (

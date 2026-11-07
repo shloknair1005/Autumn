@@ -40,26 +40,29 @@ class HowToTemplate:
             '        "rows": [\n'
             '          ["Authentication", "Shared service tokens", "Ephemeral workload identities"],\n'
             '          ["Schema Drift", "Silent failure in prod", "Automated contract gate in CI/CD"]\n'
-            "        ]\n"
+            '        ]\n'
             "      }\n"
             "    }\n"
             "  ],\n"
             '  "infographics": [\n'
             "    {\n"
-            '      "type": "process",\n'
-            '      "title": "Implementation Flow",\n'
-            '      "caption": "Step-by-step sequential workflow",\n'
+            '      "type": "pipeline" or "decision_matrix",\n'
+            '      "title": "7 Layers of Continuous Validation / Decision Matrix",\n'
+            '      "caption": "Information flow and progressive verification gates",\n'
             '      "section_target": 0,\n'
-            '      "items": [\n'
-            '        {"label": "Step 1", "description": "Context fabric"},\n'
-            '        {"label": "Step 2", "description": "Orchestration state"},\n'
-            '        {"label": "Step 3", "description": "Audit & guardrails"}\n'
-            "      ]\n"
+            '      "layers": [\n'
+            '        {"name": "Pre-PR Verification", "desc": "Linters and diff-checks", "status": "VERIFIED"},\n'
+            '        {"name": "Multi-Agent AI Review", "desc": "Contextual analysis panel", "status": "GATE"},\n'
+            '        {"name": "Dynamic Approvals", "desc": "Low risk auto-merge, high risk human", "status": "AUTO-MERGE"}\n'
+            '      ],\n'
+            '      "nodes": [\n'
+            '        {"question": "Requires clean slate / no bias?", "yes": "Keep Subagent (Fresh Context)", "no": "Fold into Loop"}\n'
+            '      ]\n'
             "    }\n"
             "  ],\n"
             '  "tags": ["Tutorial", "Architecture", "Engineering"]\n'
             "}\n\n"
-            "Provide 5 to 7 detailed sequential steps. Include actionable code snippets and guardrail tables.\n"
+            "Provide 5 to 7 detailed sequential steps. Include actionable code snippets, guardrail tables, and at least 1 Anthropic architectural diagram (pipeline or decision_matrix).\n"
             "Do not include markdown code block quotes around the JSON."
         )
         instructions = template_body or (

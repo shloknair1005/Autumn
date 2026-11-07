@@ -46,20 +46,21 @@ class ClassicArticleTemplate:
             "  ],\n"
             '  "infographics": [\n'
             "    {\n"
-            '      "type": "takeaway" or "comparison" or "process" or "stats",\n'
-            '      "title": "Infographic Title",\n'
-            '      "caption": "Brief explanatory caption",\n'
+            '      "type": "anti_pattern_vs_solution" or "pipeline" or "decision_matrix" or "metrics_callout",\n'
+            '      "title": "Architectural Diagram Title (e.g. The Multi-Agent Trap vs. Single Agent Loop)",\n'
+            '      "caption": "Brief explanatory caption with engineering context",\n'
             '      "section_target": 0,\n'
-            '      "items": [\n'
-            '        {"label": "Bronze Layer", "description": "Raw data ingestion"},\n'
-            '        {"label": "Silver Layer", "description": "Relational cleaning"},\n'
-            '        {"label": "Semantic Gold", "description": "Ontological knowledge graph"}\n'
-            "      ]\n"
+            '      "anti_pattern": {"title": "Multi-Agent Org Chart Trap", "points": ["Telephone game context loss", "Frankenprompt conflicts", "Sprawl & unmanaged chaos"]},\n'
+            '      "solution": {"title": "Single Main Loop + Progressive Disclosure", "points": ["One context window & trajectory", "On-demand Skills library", "Slashing runtime by up to 2x"]},\n'
+            '      "layers": [{"name": "Pre-PR Verification", "desc": "Linters and diff-checks", "status": "VERIFIED"}, {"name": "Multi-Agent AI Review", "desc": "Contextual analysis panel", "status": "GATE"}],\n'
+            '      "nodes": [{"question": "Requires clean slate / no bias?", "yes": "Keep Subagent (Fresh Context)", "no": "Fold into Loop"}],\n'
+            '      "metrics": [{"value": ">2x", "label": "Execution Velocity", "desc": "Faster completion without subagent handoffs"}]\n'
             "    }\n"
             "  ],\n"
             '  "tags": ["Data Architecture", "AI Systems", "Engineering"]\n'
             "}\n\n"
-            "Provide 5 to 7 detailed sections. Include at least 1 code snippet, at least 1 comparison table, and at least 1 infographic across the article.\n"
+            "Provide 5 to 7 detailed sections. Include at least 1 code snippet, at least 1 comparison table, and at least 1 Anthropic architectural diagram infographic across the article.\n"
+            "Choose the most appropriate architectural diagram archetype (anti_pattern_vs_solution, pipeline, decision_matrix, or metrics_callout) and populate its respective schema fields.\n"
             "Do not include markdown code block quotes around the JSON."
         )
         instructions = template_body or (
