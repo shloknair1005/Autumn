@@ -180,6 +180,41 @@ def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, A
     deck = payload.get("deck") or payload
     title = (deck.get("title") or "Social Carousel Deck").strip()
 
+    # 2.5 Load base deck to safeguard against any blanked/omitted slide content
+    base_deck: Dict[str, Any] = {}
+    source_json = orig_json if orig_json.exists() else (root_json if root_json.exists() else None)
+    if source_json:
+        try:
+            with open(source_json, "r", encoding="utf-8") as f:
+                base_deck = json.load(f)
+        except Exception:
+            pass
+
+    if (not title or title == "Social Carousel Deck") and base_deck.get("title"):
+        title = base_deck["title"]
+        deck["title"] = title
+
+    base_slides = base_deck.get("slides") or []
+    incoming_slides = deck.get("slides") or []
+    if incoming_slides and base_slides:
+        merged_slides = []
+        for idx, s in enumerate(incoming_slides):
+            base_s = base_slides[idx] if idx < len(base_slides) else {}
+            s_dict = dict(s)
+            s_headline = (s_dict.get("headline") or "").strip()
+            if not s_headline and base_s.get("headline"):
+                s_dict["headline"] = base_s["headline"]
+            s_bullets = s_dict.get("bullets") or []
+            if not s_bullets and base_s.get("bullets"):
+                s_dict["bullets"] = base_s["bullets"]
+            for field in ("visual_type", "type", "old_way", "new_way", "layers", "kicker", "subtitle", "takeaways", "cta_box"):
+                if field not in s_dict and field in base_s:
+                    s_dict[field] = base_s[field]
+            merged_slides.append(s_dict)
+        deck["slides"] = merged_slides
+    elif not incoming_slides and base_slides:
+        deck["slides"] = base_slides
+
     brand = get_brand_settings()
 
     # 3. Detect present channel directories

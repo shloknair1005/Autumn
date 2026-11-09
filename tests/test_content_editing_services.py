@@ -209,3 +209,61 @@ def test_carousel_update_sync_all_channels(tmp_path):
             ch_data = json.load(f)
         assert ch_data["title"] == "Synchronized Title"
         assert "Sync Hook" in (job_dir / f"carousel_{ch}" / "carousel.html").read_text(encoding="utf-8")
+
+
+def test_blog_update_preserves_content_when_fields_empty(tmp_path):
+    """Ensure partial edits or empty content fields merge with original draft without data loss."""
+    job = create_job("blog", "topic", "Security")
+    job_id = job["id"]
+    job_dir = DATA_DIR / "jobs" / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    initial_md = """# Original High Security Architecture
+
+*A guide to enterprise safety*
+
+**10 min read** • *By Architect | Modern Data 101*
+
+> [!NOTE]
+> **Executive Architectural Summary:** Core architectural breakthrough summary.
+
+## [STEP 01 // WATERMARK] Watermarking Techniques
+
+This is deep technical content that must never be erased accidentally.
+
+> [!TIP]
+> **Key Architectural Highlights:**
+> - Crucial bullet 1
+> - Crucial bullet 2
+"""
+    (job_dir / "blog.md").write_text(initial_md, encoding="utf-8")
+    (job_dir / "blog.html").write_text("<h1>Original</h1><p>This is deep technical content that must never be erased accidentally.</p>", encoding="utf-8")
+    create_content(job_id=job_id, format_type="blog", template="classic", title="Original High Security Architecture", files=[])
+
+    client = TestClient(blog_app)
+
+    # User only changed heading, content is empty string in payload
+    partial_payload = {
+        "title": "Renamed High Security Architecture",
+        "sections": [
+            {
+                "heading": "Step 1: Renamed Watermarking",
+                "content": "",  # Empty string simulate extraction failure or partial edit
+            }
+        ],
+    }
+
+    resp = client.patch(f"/blog/content/{job_id}", json=partial_payload)
+    assert resp.status_code == 200
+
+    updated_md = (job_dir / "blog.md").read_text(encoding="utf-8")
+    # Verify heading was updated
+    assert "Step 1: Renamed Watermarking" in updated_md
+    # Verify deep technical content was preserved from base draft, NOT erased!
+    assert "This is deep technical content that must never be erased accidentally." in updated_md
+    # Verify takeaways were preserved
+    assert "Crucial bullet 1" in updated_md
+
+    updated_html = (job_dir / "blog.html").read_text(encoding="utf-8")
+    assert "This is deep technical content that must never be erased accidentally." in updated_html
+

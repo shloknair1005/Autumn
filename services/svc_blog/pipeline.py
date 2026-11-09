@@ -54,15 +54,15 @@ def _clean_json_leak(val: str) -> str:
 
 
 def _parse_markdown_draft(text: str) -> Optional[Dict[str, Any]]:
-    """Parse pure markdown text into a structured editorial draft when LLM produces markdown."""
+    """Parse pure markdown text into a structured editorial draft when LLM produces markdown or when loading saved markdown."""
     if not ("#" in text or "##" in text):
         return None
+
     lines = text.split("\n")
     title = ""
     subtitle = ""
     tldr = ""
-    sections = []
-    current_sec = None
+    reading_time = "8 min read"
 
     for line in lines:
         line_str = line.strip()
@@ -71,43 +71,128 @@ def _parse_markdown_draft(text: str) -> Optional[Dict[str, Any]]:
         if line_str.startswith("# ") and not title:
             title = line_str[2:].strip()
         elif line_str.startswith("## "):
-            if current_sec:
-                sections.append(current_sec)
-            sec_heading = line_str[3:].strip()
-            kicker = ""
-            m = re.match(r'(?:\[(.*?)\]|(.*?)\s*//)\s*(.*)', sec_heading)
-            if m:
-                kicker = m.group(1) or m.group(2) or ""
-                sec_heading = m.group(3).strip()
-            current_sec = {
-                "kicker": kicker.strip(),
-                "heading": sec_heading.strip(),
-                "content": "",
-            }
-        elif current_sec:
-            if not current_sec["content"] and re.match(r'^(?:Step|Part|Pillar|\d+[\.:])\s+', line_str, re.IGNORECASE):
-                # The line above was a kicker, this line is the heading
-                if not current_sec["kicker"]:
-                    current_sec["kicker"] = current_sec["heading"]
-                current_sec["heading"] = line_str
-                continue
-            if current_sec["content"]:
-                current_sec["content"] += "\n\n" + line_str
-            else:
-                current_sec["content"] = line_str
+            break
+        elif re.search(r"\b(\d+\s*min\s*read)\b", line_str, re.IGNORECASE):
+            m_rt = re.search(r"\b(\d+\s*min\s*read)\b", line_str, re.IGNORECASE)
+            if m_rt:
+                reading_time = m_rt.group(1)
         elif line_str.startswith("> ") and not tldr:
-            tldr += " " + line_str[2:].strip()
+            clean_tldr = re.sub(r"^>\s*(?:\[!NOTE\]\s*)?(?:\*\*Executive Architectural Summary:\*\*\s*)?", "", line_str).strip()
+            if clean_tldr:
+                tldr = clean_tldr
         elif line_str.startswith("*") and line_str.endswith("*") and not subtitle:
             subtitle = line_str.strip("*").strip()
 
-    if current_sec:
-        sections.append(current_sec)
+    sec_blocks = re.split(r"\n(?=##\s+)", text)
+    sections = []
+
+    for block in sec_blocks:
+        b_lines = block.strip().split("\n")
+        if not b_lines or not b_lines[0].startswith("## "):
+            continue
+
+        sec_heading_line = b_lines[0][3:].strip()
+        kicker = ""
+        m_k = re.match(r"(?:\[(.*?)\]|(.*?)\s*//)\s*(.*)", sec_heading_line)
+        if m_k:
+            kicker = (m_k.group(1) or m_k.group(2) or "").strip()
+            sec_heading = (m_k.group(3) or "").strip()
+        else:
+            sec_heading = sec_heading_line
+
+        body_lines = b_lines[1:]
+        clean_body_lines = []
+        for bl in body_lines:
+            line_str = bl.strip()
+            if not clean_body_lines and re.match(r'^(?:Step|Part|Pillar|\d+[\.:])\s+', line_str, re.IGNORECASE):
+                if not kicker:
+                    kicker = sec_heading
+                else:
+                    kicker = f"{kicker} // {sec_heading}" if sec_heading else kicker
+                sec_heading = line_str
+                continue
+            clean_body_lines.append(bl)
+        body_text = "\n".join(clean_body_lines)
+
+        # 1. Code snippet extraction
+        code_snippet = None
+        code_match = re.search(r"```([a-zA-Z0-9_]*)\n(?:#\s*([^\n]+)\n)?(.*?)```", body_text, re.DOTALL)
+        if code_match:
+            c_lang = code_match.group(1) or "python"
+            c_fname = code_match.group(2) or ""
+            c_code = code_match.group(3).strip()
+            code_snippet = {"language": c_lang, "filename": c_fname, "code": c_code}
+            body_text = body_text[:code_match.start()] + "\n" + body_text[code_match.end():]
+
+        # 2. Table extraction
+        comparison_table = None
+        tbl_match = re.search(r"((?:^\|[^\n]+\|\r?\n)+)", body_text, re.MULTILINE)
+        if tbl_match:
+            tbl_lines = [tl.strip() for tl in tbl_match.group(1).strip().split("\n") if tl.strip()]
+            if len(tbl_lines) >= 3:
+                headers = [c.strip() for c in tbl_lines[0].strip("|").split("|")]
+                rows = []
+                for row_line in tbl_lines[2:]:
+                    cells = [c.strip() for c in row_line.strip("|").split("|")]
+                    if cells:
+                        rows.append(cells)
+                if headers and rows:
+                    comparison_table = {"headers": headers, "rows": rows}
+            body_text = body_text[:tbl_match.start()] + "\n" + body_text[tbl_match.end():]
+
+        # 3. List items / Key Highlights extraction
+        list_items = []
+        list_items_match = re.findall(r"^>\s*-\s*(.+)$", body_text, re.MULTILINE)
+        if list_items_match:
+            list_items = [item.strip() for item in list_items_match if item.strip()]
+            body_text = re.sub(r">\s*\[!TIP\]\s*\n?>\s*\*\*Key Architectural Highlights:\*\*\s*\n?(?:>\s*-\s*[^\n]+\n?)+", "", body_text)
+
+        # 4. Callout extraction
+        callout = None
+        callout_match = re.search(r">\s*\[!(WARNING|TIP|NOTE|IMPORTANT)\]\s*\n>\s*\*\*([A-Za-z]+):\*\*\s*\"([^\"]+)\"", body_text)
+        if callout_match:
+            c_tag = callout_match.group(2).lower()
+            c_quote = callout_match.group(3).strip()
+            callout = {"type": c_tag, "quote": c_quote}
+            body_text = body_text[:callout_match.start()] + "\n" + body_text[callout_match.end():]
+
+        # 5. Clean remaining body text into prose paragraphs
+        prose_paragraphs = []
+        for chunk in body_text.split("\n\n"):
+            clean_chunk = "\n".join(
+                line.strip() for line in chunk.split("\n")
+                if line.strip()
+                and not line.strip().startswith(">")
+                and not line.strip().startswith("![Infographic")
+                and not line.strip().startswith("*Figure")
+            ).strip()
+            if clean_chunk:
+                prose_paragraphs.append(clean_chunk)
+
+        content = "\n\n".join(prose_paragraphs)
+
+        sec_dict: Dict[str, Any] = {
+            "kicker": kicker,
+            "heading": sec_heading,
+            "content": content,
+        }
+        if list_items:
+            sec_dict["list_items"] = list_items
+        if callout:
+            sec_dict["callout"] = callout
+        if code_snippet:
+            sec_dict["code_snippet"] = code_snippet
+        if comparison_table:
+            sec_dict["comparison_table"] = comparison_table
+
+        sections.append(sec_dict)
 
     if sections or title:
         return {
             "title": title or "Architectural Essay",
             "subtitle": subtitle,
             "tldr": tldr.strip(),
+            "reading_time": reading_time,
             "sections": sections,
         }
     return None
@@ -603,6 +688,7 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
 
     md_path.write_text(rendered["markdown"], encoding="utf-8")
     html_path.write_text(rendered["html"], encoding="utf-8")
+    (job_dir / "blog.draft.json").write_text(json.dumps(draft, indent=2, ensure_ascii=False), encoding="utf-8")
 
     files = [str(md_path.resolve()), str(html_path.resolve())] + infographic_files
     content_item = create_content(
@@ -633,20 +719,92 @@ def update_blog_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     orig_html_path = job_dir / "blog.orig.html"
 
     # 1. Preserve backup on first edit
+    draft_json_path = job_dir / "blog.draft.json"
+    orig_json_path = job_dir / "blog.orig.json"
+
     if not orig_md_path.exists() and md_path.exists():
         shutil.copyfile(md_path, orig_md_path)
     if not orig_html_path.exists() and html_path.exists():
         shutil.copyfile(html_path, orig_html_path)
+    if not orig_json_path.exists() and draft_json_path.exists():
+        shutil.copyfile(draft_json_path, orig_json_path)
 
     # 2. Extract fields from payload (can be direct or nested inside 'draft')
     draft_data = payload.get("draft") if isinstance(payload.get("draft"), dict) else payload
 
-    title = (draft_data.get("title") or "Updated Blog Post").strip()
+    title = (draft_data.get("title") or "").strip()
     subtitle = (draft_data.get("subtitle") or "").strip()
     tldr = (draft_data.get("tldr") or "").strip()
-    reading_time = (draft_data.get("reading_time") or "8 min read").strip()
+    reading_time = (draft_data.get("reading_time") or "").strip()
     sections = draft_data.get("sections") or []
     tags = draft_data.get("tags") or ["Architecture", "Engineering", "Systems"]
+
+    # 2.5 Load base draft from existing files to safeguard against any blanked/omitted fields
+    base_draft: Optional[Dict[str, Any]] = None
+    if orig_json_path.exists():
+        try:
+            base_draft = json.loads(orig_json_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    elif draft_json_path.exists():
+        try:
+            base_draft = json.loads(draft_json_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+
+    if not base_draft:
+        if orig_md_path.exists():
+            base_draft = _parse_markdown_draft(orig_md_path.read_text(encoding="utf-8"))
+        elif md_path.exists():
+            base_draft = _parse_markdown_draft(md_path.read_text(encoding="utf-8"))
+
+    if base_draft:
+        if (not title or title == "Updated Blog Post") and base_draft.get("title"):
+            title = base_draft["title"]
+        if not subtitle and base_draft.get("subtitle"):
+            subtitle = base_draft["subtitle"]
+        if not tldr and base_draft.get("tldr"):
+            tldr = base_draft["tldr"]
+        if not reading_time and base_draft.get("reading_time"):
+            reading_time = base_draft["reading_time"]
+
+        base_sections = base_draft.get("sections") or []
+        if sections and base_sections:
+            merged_sections = []
+            for idx, s in enumerate(sections):
+                base_s = base_sections[idx] if idx < len(base_sections) else {}
+                sec_dict = dict(s)
+                # Content fallback
+                if not (sec_dict.get("content") or "").strip() and base_s.get("content"):
+                    sec_dict["content"] = base_s["content"]
+                # Heading fallback
+                if not (sec_dict.get("heading") or "").strip() and base_s.get("heading"):
+                    sec_dict["heading"] = base_s["heading"]
+                # Kicker fallback
+                if not sec_dict.get("kicker") and base_s.get("kicker"):
+                    sec_dict["kicker"] = base_s["kicker"]
+                # List items fallback
+                if not sec_dict.get("list_items") and base_s.get("list_items"):
+                    sec_dict["list_items"] = base_s["list_items"]
+                # Callout fallback
+                if not sec_dict.get("callout") and base_s.get("callout"):
+                    sec_dict["callout"] = base_s["callout"]
+                # Code snippet fallback
+                if not sec_dict.get("code_snippet") and base_s.get("code_snippet"):
+                    sec_dict["code_snippet"] = base_s["code_snippet"]
+                # Comparison table fallback
+                if not sec_dict.get("comparison_table") and base_s.get("comparison_table"):
+                    sec_dict["comparison_table"] = base_s["comparison_table"]
+
+                merged_sections.append(sec_dict)
+            sections = merged_sections
+        elif not sections and base_sections:
+            sections = base_sections
+
+    if not title:
+        title = "Updated Blog Post"
+    if not reading_time:
+        reading_time = "8 min read"
 
     # 3. Preserve infographics: check draft or inspect job_dir
     rendered_infographics = draft_data.get("rendered_infographics") or []
@@ -698,6 +856,7 @@ def update_blog_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     rendered = strategy.render(draft, brand=brand)
     md_path.write_text(rendered["markdown"], encoding="utf-8")
     html_path.write_text(rendered["html"], encoding="utf-8")
+    (job_dir / "blog.draft.json").write_text(json.dumps(draft, indent=2, ensure_ascii=False), encoding="utf-8")
 
     from shared.queries_content import update_content_title
     update_content_title(job_id=job_id, format_type="blog", title=title)
@@ -721,6 +880,8 @@ def revert_blog_content(job_id: str) -> Dict[str, Any]:
     html_path = job_dir / "blog.html"
     orig_md_path = job_dir / "blog.orig.md"
     orig_html_path = job_dir / "blog.orig.html"
+    draft_json_path = job_dir / "blog.draft.json"
+    orig_json_path = job_dir / "blog.orig.json"
 
     if not orig_md_path.exists():
         raise ValueError("No original backup exists to revert for this blog.")
@@ -728,11 +889,15 @@ def revert_blog_content(job_id: str) -> Dict[str, Any]:
     shutil.copyfile(orig_md_path, md_path)
     if orig_html_path.exists():
         shutil.copyfile(orig_html_path, html_path)
+    if orig_json_path.exists():
+        shutil.copyfile(orig_json_path, draft_json_path)
 
     # Clean up backups once restored
     orig_md_path.unlink(missing_ok=True)
     if orig_html_path.exists():
         orig_html_path.unlink(missing_ok=True)
+    if orig_json_path.exists():
+        orig_json_path.unlink(missing_ok=True)
 
     # Extract restored title
     content = md_path.read_text(encoding="utf-8")

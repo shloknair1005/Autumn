@@ -925,28 +925,121 @@ document.addEventListener("DOMContentLoaded", () => {
 
             try {
                 if (type === "blog") {
-                    const title = (doc.querySelector("h1")?.innerText || "").trim();
-                    const subtitle = (doc.querySelector("p.text-stone-600, .blog-article-subtitle, p.dek")?.innerText || "").trim();
-                    const tldr = (doc.querySelector(".tldr-card p, blockquote")?.innerText || "").trim();
+                    const title = (doc.querySelector("h1.article-title, h1")?.innerText || "").trim();
+                    const subtitle = (doc.querySelector("p.article-subtitle, p.text-stone-600, .blog-article-subtitle, p.dek")?.innerText || "").trim();
+                    const tldr = (doc.querySelector(".tldr-body, .tldr-card p, blockquote")?.innerText || "").trim();
 
                     const sections = [];
-                    const h2s = doc.querySelectorAll("h2");
-                    h2s.forEach((h2, idx) => {
-                        const heading = h2.innerText.trim();
-                        let contentParts = [];
-                        let next = h2.nextElementSibling;
-                        while (next && next.tagName !== "H2" && next.tagName !== "H1") {
-                            if (next.tagName === "P" && !next.closest(".tldr-card") && !next.closest("blockquote")) {
-                                const t = next.innerText.trim();
-                                if (t) contentParts.push(t);
+                    const sectionEls = doc.querySelectorAll("section.article-section, section");
+
+                    if (sectionEls && sectionEls.length > 0) {
+                        sectionEls.forEach((sec, idx) => {
+                            const kicker = (sec.querySelector(".section-kicker")?.innerText || "").trim();
+                            const heading = (sec.querySelector("h2.section-title, h2")?.innerText || "").trim();
+
+                            // Extract narrative paragraphs from .section-body
+                            let bodyParas = [];
+                            const bodyEl = sec.querySelector(".section-body");
+                            if (bodyEl) {
+                                const pEls = bodyEl.querySelectorAll("p");
+                                if (pEls.length > 0) {
+                                    pEls.forEach(p => {
+                                        const t = p.innerText.trim();
+                                        if (t) bodyParas.push(t);
+                                    });
+                                } else {
+                                    const t = bodyEl.innerText.trim();
+                                    if (t) bodyParas.push(t);
+                                }
+                            } else {
+                                const pEls = sec.querySelectorAll("p");
+                                pEls.forEach(p => {
+                                    if (!p.closest(".tldr-card") && !p.closest(".editorial-takeaways-card") && !p.closest("blockquote") && !p.closest("figure")) {
+                                        const t = p.innerText.trim();
+                                        if (t) bodyParas.push(t);
+                                    }
+                                });
                             }
-                            next = next.nextElementSibling;
-                        }
-                        sections.push({
-                            heading: heading || `Section ${idx + 1}`,
-                            content: contentParts.join("\n\n")
+
+                            // Extract list items / highlights
+                            const listItems = [];
+                            sec.querySelectorAll(".editorial-list li, .editorial-takeaways-card li").forEach(li => {
+                                const t = li.innerText.trim();
+                                if (t) listItems.push(t);
+                            });
+
+                            // Extract callout
+                            let callout = null;
+                            const calloutEl = sec.querySelector("blockquote.editorial-callout, blockquote");
+                            if (calloutEl && !calloutEl.closest(".tldr-card")) {
+                                const tag = (calloutEl.querySelector(".callout-tag")?.innerText || "").trim().toLowerCase() || "insight";
+                                const qEl = calloutEl.querySelector("p") || calloutEl;
+                                let qText = qEl.innerText.trim().replace(/^["'“”]+|["'“”]+$/g, "").trim();
+                                if (qText) {
+                                    callout = { type: tag, quote: qText };
+                                }
+                            }
+
+                            // Extract code snippet
+                            let codeSnippet = null;
+                            const codeEl = sec.querySelector(".code-card");
+                            if (codeEl) {
+                                const fname = (codeEl.querySelector(".code-file")?.innerText || "").trim();
+                                const lang = (codeEl.querySelector(".code-lang")?.innerText || "python").trim().toLowerCase();
+                                const code = (codeEl.querySelector("pre code, code")?.innerText || "").trim();
+                                if (code) {
+                                    codeSnippet = { filename: fname, language: lang, code: code };
+                                }
+                            }
+
+                            // Extract comparison table
+                            let compTable = null;
+                            const tableEl = sec.querySelector("table.editorial-table, table");
+                            if (tableEl) {
+                                const headers = Array.from(tableEl.querySelectorAll("thead th")).map(th => th.innerText.trim()).filter(Boolean);
+                                const rows = Array.from(tableEl.querySelectorAll("tbody tr")).map(tr => {
+                                    return Array.from(tr.querySelectorAll("td")).map(td => td.innerText.trim());
+                                }).filter(r => r.length > 0);
+                                if (headers.length > 0 && rows.length > 0) {
+                                    compTable = { headers, rows };
+                                }
+                            }
+
+                            sections.push({
+                                kicker: kicker || undefined,
+                                heading: heading || `Section ${idx + 1}`,
+                                content: bodyParas.join("\n\n"),
+                                list_items: listItems.length > 0 ? listItems : undefined,
+                                callout: callout || undefined,
+                                code_snippet: codeSnippet || undefined,
+                                comparison_table: compTable || undefined
+                            });
                         });
-                    });
+                    } else {
+                        // Fallback when no section tag: scan h2 elements
+                        const h2s = doc.querySelectorAll("h2");
+                        h2s.forEach((h2, idx) => {
+                            const heading = h2.innerText.trim();
+                            let contentParts = [];
+                            let next = h2.nextElementSibling;
+                            while (next && next.tagName !== "H2" && next.tagName !== "H1") {
+                                if (next.classList && next.classList.contains("section-body")) {
+                                    next.querySelectorAll("p").forEach(p => {
+                                        const t = p.innerText.trim();
+                                        if (t) contentParts.push(t);
+                                    });
+                                } else if (next.tagName === "P" && !next.closest(".tldr-card") && !next.closest("blockquote")) {
+                                    const t = next.innerText.trim();
+                                    if (t) contentParts.push(t);
+                                }
+                                next = next.nextElementSibling;
+                            }
+                            sections.push({
+                                heading: heading || `Section ${idx + 1}`,
+                                content: contentParts.join("\n\n")
+                            });
+                        });
+                    }
 
                     const payload = { title, subtitle, tldr, sections };
                     const res = await fetch(`/api/jobs/${jobId}/content/blog`, {
@@ -971,14 +1064,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
                     const title = (doc.querySelector("h1, h2")?.innerText || "Social Carousel Deck").trim();
                     const slides = [];
-                    const slideCards = doc.querySelectorAll(".slide-card, .deck-slide, section, .relative.w-full");
+                    const slideCards = doc.querySelectorAll(".editorial-slide, [id^='slide-'], .slide-card, .deck-slide, section");
                     slideCards.forEach((sCard, sIdx) => {
-                        const headline = (sCard.querySelector("h2, h3, .font-bold")?.innerText || "").trim();
-                        const bullets = Array.from(sCard.querySelectorAll("li, p")).map(el => el.innerText.trim()).filter(Boolean);
+                        const headline = (sCard.querySelector("h2, h3, .font-extrabold, .font-bold")?.innerText || "").trim();
+                        const bullets = Array.from(sCard.querySelectorAll("li, p, .text-stone-800, .text-xs")).map(el => el.innerText.trim()).filter(Boolean);
                         slides.push({
                             n: sIdx + 1,
                             headline: headline || `Slide ${sIdx + 1}`,
-                            bullets: bullets.slice(0, 4)
+                            bullets: bullets.slice(0, 6)
                         });
                     });
 
