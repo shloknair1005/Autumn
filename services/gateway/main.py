@@ -9,6 +9,7 @@ from services.gateway.routes_schedule import router as schedule_router
 from services.gateway.routes_stats import router as stats_router
 from services.gateway.routes_retry import router as retry_router
 from services.gateway.routes_settings import router as settings_router
+from services.gateway.routes_content import router as content_router
 
 app = FastAPI(title="gateway")
 
@@ -23,6 +24,7 @@ app.include_router(schedule_router)
 app.include_router(stats_router)
 app.include_router(retry_router)
 app.include_router(settings_router)
+app.include_router(content_router)
 
 static_dir = Path(__file__).resolve().parent / "static"
 if static_dir.exists():

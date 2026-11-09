@@ -119,3 +119,29 @@ def test_ai_method_fallback_to_code_rendering_on_network_failure(mock_get):
     assert len(data["files"]) == 1
     # Check that file was rendered via fallback
     assert Path(data["files"][0]).exists()
+
+
+def test_rerender_carousel_endpoint():
+    job = create_job(source_kind="text", source_value="Deck text", options={})
+    job_id = job["id"]
+    job_dir = DATA_DIR / "jobs" / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    deck_data = {
+        "title": "Rerender Deck",
+        "slides": [
+            {"n": 1, "title": "Updated Hook", "bullets": []},
+            {"n": 2, "title": "Updated Body", "bullets": ["Point 1"]},
+        ],
+    }
+    with open(job_dir / "carousel.json", "w", encoding="utf-8") as f:
+        json.dump(deck_data, f)
+
+    client = TestClient(images_app)
+    resp = client.post(f"/images/carousel/{job_id}/re-render")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "rendered"
+    assert data["rendered_count"] == 2
+    for f in data["files"]:
+        assert Path(f).exists()

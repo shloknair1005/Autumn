@@ -10,7 +10,7 @@ from shared.config import DATA_DIR
 from shared.queries_content import append_content_files, get_content
 from services.svc_images.ai import render_deck_ai
 from services.svc_images.infographics import render_infographic
-from services.svc_images.render import render_deck_code, render_video_frame
+from services.svc_images.render import render_deck_code, render_video_frame, rerender_carousel_slides
 
 app = FastAPI(title="svc-images")
 
@@ -195,4 +195,25 @@ def render(req: ImageRenderRequest):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Slide rendering failed: {str(e)}",
+        )
+
+
+class CarouselRerenderRequest(BaseModel):
+    channel: Optional[str] = None
+
+
+@app.post("/images/carousel/{job_id}/re-render")
+def rerender_carousel_endpoint(job_id: str, req: Optional[CarouselRerenderRequest] = None):
+    try:
+        channel = req.channel if req else None
+        return rerender_carousel_slides(job_id=job_id, channel=channel)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND if "not found" in str(ve).lower() else status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(ve),
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to re-render carousel slides: {str(e)}",
         )

@@ -742,3 +742,49 @@ def render_video_frame(job_id: str, n: int, title: str, narration: str) -> str:
 
     img.save(str(out_file), "PNG")
     return str(out_file.resolve())
+
+
+def rerender_carousel_slides(job_id: str, channel: Optional[str] = None) -> Dict[str, Any]:
+    """Re-render server-side PNG slide images for a carousel job from updated carousel.json."""
+    job_dir = DATA_DIR / "jobs" / job_id
+    if not job_dir.exists():
+        raise ValueError(f"Job directory not found for job_id: '{job_id}'")
+
+    rendered_files: List[str] = []
+    if channel:
+        ch = channel.lower()
+        ch_dir = job_dir / f"carousel_{ch}"
+        json_file = ch_dir / "carousel.json" if ch_dir.exists() and (ch_dir / "carousel.json").exists() else job_dir / "carousel.json"
+        if not json_file.exists():
+            raise ValueError(f"No carousel.json found for job '{job_id}' channel '{ch}'")
+        with open(json_file, "r", encoding="utf-8") as f:
+            deck = json.load(f)
+        target_dir = ch_dir if ch_dir.exists() else job_dir
+        paths = render_deck_code(job_id=job_id, deck_data=deck, channel=ch, target_dir=target_dir)
+        rendered_files.extend(paths)
+    else:
+        ch_dirs = [d for d in job_dir.iterdir() if d.is_dir() and d.name.startswith("carousel_")]
+        if ch_dirs:
+            for d in ch_dirs:
+                ch = d.name.replace("carousel_", "")
+                json_file = d / "carousel.json"
+                if json_file.exists():
+                    with open(json_file, "r", encoding="utf-8") as f:
+                        deck = json.load(f)
+                    paths = render_deck_code(job_id=job_id, deck_data=deck, channel=ch, target_dir=d)
+                    rendered_files.extend(paths)
+        else:
+            json_file = job_dir / "carousel.json"
+            if json_file.exists():
+                with open(json_file, "r", encoding="utf-8") as f:
+                    deck = json.load(f)
+                paths = render_deck_code(job_id=job_id, deck_data=deck, channel="instagram", target_dir=job_dir)
+                rendered_files.extend(paths)
+
+    return {
+        "status": "rendered",
+        "job_id": job_id,
+        "channel": channel,
+        "rendered_count": len(rendered_files),
+        "files": rendered_files,
+    }
