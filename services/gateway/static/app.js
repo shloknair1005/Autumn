@@ -655,7 +655,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // Event delegation on resultBody for channel switcher tabs and slide downloads
-    resultBody.addEventListener("click", (e) => {
+    resultBody.addEventListener("click", async (e) => {
         const tabBtn = e.target.closest(".channel-tab-btn");
         if (tabBtn) {
             const tabsContainer = tabBtn.closest(".channel-tabs");

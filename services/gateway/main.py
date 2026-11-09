@@ -1,7 +1,7 @@
 """Gateway service entrypoint."""
 
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.staticfiles import StaticFiles
 
 from services.gateway.routes_jobs import router as jobs_router
@@ -17,6 +17,11 @@ app = FastAPI(title="gateway")
 @app.get("/health")
 def health():
     return {"service": "gateway", "ok": True}
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(status_code=204)
 
 
 app.include_router(jobs_router)
