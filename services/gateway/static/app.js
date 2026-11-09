@@ -133,8 +133,123 @@ document.addEventListener("DOMContentLoaded", () => {
         return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
+    window._activeEditEl = null;
+
+    function promptRerenderConfirmation() {
+        return new Promise((resolve) => {
+            const modal = document.getElementById("rerender-confirm-modal");
+            const btnYes = document.getElementById("btn-modal-rerender-yes");
+            const btnNo = document.getElementById("btn-modal-rerender-no");
+
+            if (!modal || !btnYes || !btnNo) {
+                resolve(confirm("Would you like to re-render the PNG slide images now?"));
+                return;
+            }
+
+            modal.style.display = "flex";
+
+            function cleanup(val) {
+                modal.style.display = "none";
+                btnYes.removeEventListener("click", onYes);
+                btnNo.removeEventListener("click", onNo);
+                resolve(val);
+            }
+
+            function onYes() { cleanup(true); }
+            function onNo() { cleanup(false); }
+
+            btnYes.addEventListener("click", onYes);
+            btnNo.addEventListener("click", onNo);
+        });
+    }
+
+    function setupIframeEditable(iframe, type, toolbar) {
+        function attach() {
+            try {
+                const doc = iframe.contentDocument || iframe.contentWindow?.document;
+                if (!doc) return;
+
+                let styleTag = doc.getElementById("autumn-editable-style");
+                if (!styleTag) {
+                    styleTag = doc.createElement("style");
+                    styleTag.id = "autumn-editable-style";
+                    styleTag.textContent = `
+                        [contenteditable="true"] {
+                            outline: 1.5px dashed rgba(2, 132, 199, 0.45) !important;
+                            border-radius: 4px !important;
+                            cursor: text !important;
+                            transition: outline 0.15s ease, background 0.15s ease !important;
+                        }
+                        [contenteditable="true"]:hover {
+                            outline: 1.5px dashed #0284c7 !important;
+                            background: rgba(2, 132, 199, 0.05) !important;
+                        }
+                        [contenteditable="true"]:focus {
+                            outline: 2px solid #0284c7 !important;
+                            background: rgba(2, 132, 199, 0.08) !important;
+                        }
+                    `;
+                    doc.head.appendChild(styleTag);
+                }
+
+                const selector = type === "carousel"
+                    ? "h1, h2, h3, p, li, span.font-bold, .text-center div, .slide-headline, .slide-kicker"
+                    : "h1, h2, h3, p, li, blockquote, .tldr-summary-text, .section-heading, .section-kicker";
+
+                doc.querySelectorAll(selector).forEach(el => {
+                    el.setAttribute("contenteditable", "true");
+                });
+
+                doc.addEventListener("focusin", (ev) => {
+                    window._activeEditEl = ev.target;
+                });
+
+                doc.addEventListener("input", () => {
+                    checkIframeOverflow(doc, toolbar, type);
+                });
+            } catch (err) {
+                console.warn("Could not inject editable styles into iframe", err);
+            }
+        }
+
+        if (iframe.contentDocument && iframe.contentDocument.readyState === "complete") {
+            attach();
+        } else {
+            iframe.onload = attach;
+        }
+    }
+
+    function checkIframeOverflow(doc, toolbar, type) {
+        if (!doc) return;
+        const badge = toolbar.querySelector(".editor-status-badge");
+        let hasOverflow = false;
+
+        const cards = doc.querySelectorAll(".slide-card, .deck-slide, section, .relative.w-full, .result-card");
+        cards.forEach(card => {
+            if (card.scrollHeight > card.clientHeight + 4) {
+                hasOverflow = true;
+                const ratio = Math.max(0.78, (card.clientHeight - 8) / card.scrollHeight);
+                card.style.transform = `scale(${ratio})`;
+                card.style.transformOrigin = "top center";
+            } else {
+                card.style.transform = "none";
+            }
+        });
+
+        if (badge) {
+            if (hasOverflow) {
+                badge.className = "editor-status-badge overflowing";
+                badge.textContent = "⚠️ Overflow detected (Auto-fit active)";
+            } else {
+                badge.className = "editor-status-badge";
+                badge.textContent = type === "carousel" ? "✏️ Editing Deck" : "✏️ Editing Article";
+            }
+        }
+    }
+
     // View content item
     async function viewJobContent(jobId) {
+        window._currentViewingJobId = jobId;
         try {
             const res = await fetch(`/api/content/${jobId}`);
             if (!res.ok) return;
@@ -232,6 +347,7 @@ document.addEventListener("DOMContentLoaded", () => {
                                             <span class="channel-spec-text">${meta.dims}</span>
                                         </div>
                                         <div style="display: flex; gap: 8px; align-items: center;">
+                                            <button type="button" class="edit-content-btn btn-edit-carousel" data-job-id="${jobId}" data-channel="${k}">✏️ Edit Deck</button>
                                             ${ch.htmlUrl ? `<a href="${ch.htmlUrl}" target="_blank" class="download-channel-btn">Open Interactive Deck ↗</a>` : ''}
                                             ${ch.slides.length > 0 ? `<button type="button" class="download-channel-btn btn-download-deck" data-slides="${slideUrlsJson}">Download All Slides (${ch.slides.length} PNG) ↓</button>` : ''}
                                         </div>
@@ -408,6 +524,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
                         const actionsHtml = `
                             <div class="blog-actions-bar">
+                                <button type="button" class="edit-content-btn btn-edit-blog" data-job-id="${jobId}">✏️ Edit Article</button>
                                 ${htmlUrl ? `<a href="${htmlUrl}" target="_blank" class="download-channel-btn primary-btn">Open Full Article ↗</a>` : ""}
                                 ${mdUrl ? `<a href="${mdUrl}" download="blog.md" class="download-channel-btn">Download Markdown (.md) ↓</a>` : ""}
                                 ${htmlUrl ? `<a href="${htmlUrl}" download="blog.html" class="download-channel-btn">Download HTML (.html) ↓</a>` : ""}
@@ -578,6 +695,324 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             } catch (err) {
                 console.error("Failed to download slides", err);
+            }
+            return;
+        }
+
+        // Toggle Edit Mode for Carousel Deck
+        const editCarouselBtn = e.target.closest(".btn-edit-carousel");
+        if (editCarouselBtn) {
+            const jobId = editCarouselBtn.getAttribute("data-job-id");
+            const channel = editCarouselBtn.getAttribute("data-channel") || "instagram";
+            const panel = editCarouselBtn.closest(".carousel-channel-panel");
+            if (!panel) return;
+
+            const existingToolbar = panel.querySelector(".editor-toolbar");
+            if (existingToolbar) {
+                existingToolbar.remove();
+                editCarouselBtn.classList.remove("active");
+                const iframe = panel.querySelector(".html-preview-frame");
+                if (iframe) iframe.src = iframe.src;
+                return;
+            }
+
+            editCarouselBtn.classList.add("active");
+            const iframeContainer = panel.querySelector(".html-preview-frame-container");
+            const iframe = panel.querySelector(".html-preview-frame");
+            if (!iframeContainer || !iframe) return;
+
+            const toolbar = document.createElement("div");
+            toolbar.className = "editor-toolbar";
+            toolbar.setAttribute("data-job-id", jobId);
+            toolbar.setAttribute("data-channel", channel);
+            toolbar.setAttribute("data-type", "carousel");
+            toolbar.innerHTML = `
+                <div class="editor-toolbar-group">
+                    <button type="button" class="editor-btn editor-btn-save">💾 Save Changes</button>
+                    <button type="button" class="editor-btn editor-btn-ai" title="Condense focused text by 20% using AI">🪄 Condense with AI</button>
+                    <button type="button" class="editor-btn editor-btn-trim" title="Trim 10-15% words client-side">✂️ Trim Words</button>
+                    <button type="button" class="editor-btn editor-btn-revert" title="Revert to original generation">↺ Reset to Original</button>
+                    <button type="button" class="editor-btn editor-btn-cancel">✖ Cancel</button>
+                </div>
+                <div class="editor-toolbar-group">
+                    <label class="editor-sync-label"><input type="checkbox" class="editor-sync-all"> Sync All Channels</label>
+                    <span class="editor-status-badge">✏️ Editing Deck</span>
+                </div>
+            `;
+            panel.insertBefore(toolbar, iframeContainer);
+            setupIframeEditable(iframe, "carousel", toolbar);
+            return;
+        }
+
+        // Toggle Edit Mode for Blog Article
+        const editBlogBtn = e.target.closest(".btn-edit-blog");
+        if (editBlogBtn) {
+            const jobId = editBlogBtn.getAttribute("data-job-id");
+            const card = editBlogBtn.closest(".blog-publication-card");
+            if (!card) return;
+
+            const existingToolbar = card.querySelector(".editor-toolbar");
+            if (existingToolbar) {
+                existingToolbar.remove();
+                editBlogBtn.classList.remove("active");
+                const iframe = card.querySelector(".blog-preview-frame");
+                if (iframe) iframe.src = iframe.src;
+                return;
+            }
+
+            editBlogBtn.classList.add("active");
+            const previewContainer = card.querySelector(".blog-preview-container");
+            const iframe = card.querySelector(".blog-preview-frame");
+            if (!previewContainer || !iframe) return;
+
+            const toolbar = document.createElement("div");
+            toolbar.className = "editor-toolbar";
+            toolbar.setAttribute("data-job-id", jobId);
+            toolbar.setAttribute("data-type", "blog");
+            toolbar.innerHTML = `
+                <div class="editor-toolbar-group">
+                    <button type="button" class="editor-btn editor-btn-save">💾 Save Changes</button>
+                    <button type="button" class="editor-btn editor-btn-ai" title="Condense focused text by 20% using AI">🪄 Condense with AI</button>
+                    <button type="button" class="editor-btn editor-btn-trim" title="Trim 10-15% words client-side">✂️ Trim Words</button>
+                    <button type="button" class="editor-btn editor-btn-revert" title="Revert to original generation">↺ Reset to Original</button>
+                    <button type="button" class="editor-btn editor-btn-cancel">✖ Cancel</button>
+                </div>
+                <div class="editor-toolbar-group">
+                    <span class="editor-status-badge">✏️ Editing Article</span>
+                </div>
+            `;
+            card.insertBefore(toolbar, previewContainer);
+            setupIframeEditable(iframe, "blog", toolbar);
+            return;
+        }
+
+        // Toolbar: Cancel Edit
+        const cancelBtn = e.target.closest(".editor-btn-cancel");
+        if (cancelBtn) {
+            const toolbar = cancelBtn.closest(".editor-toolbar");
+            if (toolbar) {
+                const parent = toolbar.parentElement;
+                toolbar.remove();
+                const editBtn = parent.querySelector(".edit-content-btn");
+                if (editBtn) editBtn.classList.remove("active");
+                const iframe = parent.querySelector("iframe");
+                if (iframe) iframe.src = iframe.src;
+            }
+            return;
+        }
+
+        // Toolbar: AI Auto-Trim
+        const aiTrimBtn = e.target.closest(".editor-btn-ai");
+        if (aiTrimBtn) {
+            const toolbar = aiTrimBtn.closest(".editor-toolbar");
+            const jobId = toolbar.getAttribute("data-job-id");
+            let targetEl = window._activeEditEl;
+            if (!targetEl || !targetEl.innerText || !targetEl.innerText.trim()) {
+                alert("Please click or focus inside a text block first before using AI Condense.");
+                return;
+            }
+            const origText = targetEl.innerText.trim();
+            const prevBtnText = aiTrimBtn.innerHTML;
+            aiTrimBtn.innerHTML = "⏳ Condensing...";
+            aiTrimBtn.disabled = true;
+
+            try {
+                const res = await fetch(`/api/jobs/${jobId}/content/trim-ai`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: origText, target_reduction_pct: 20 })
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    targetEl.innerText = data.trimmed_text;
+                    const iframe = toolbar.parentElement.querySelector("iframe");
+                    if (iframe) {
+                        const doc = iframe.contentDocument || iframe.contentWindow?.document;
+                        checkIframeOverflow(doc, toolbar, toolbar.getAttribute("data-type"));
+                    }
+                } else {
+                    alert("AI condensation failed. Please try again.");
+                }
+            } catch (err) {
+                console.error("AI trim error", err);
+                alert("Could not reach AI service.");
+            } finally {
+                aiTrimBtn.innerHTML = prevBtnText;
+                aiTrimBtn.disabled = false;
+            }
+            return;
+        }
+
+        // Toolbar: Client-Side Word Trimmer
+        const wordTrimBtn = e.target.closest(".editor-btn-trim");
+        if (wordTrimBtn) {
+            const toolbar = wordTrimBtn.closest(".editor-toolbar");
+            let targetEl = window._activeEditEl;
+            if (!targetEl || !targetEl.innerText || !targetEl.innerText.trim()) {
+                alert("Please click or focus inside a text block first before trimming words.");
+                return;
+            }
+            let text = targetEl.innerText.trim();
+            // Clean filler phrases
+            const fillers = [
+                /\bin order to\b/gi,
+                /\bit is important to note that\b/gi,
+                /\bas a matter of fact\b/gi,
+                /\bessentially\b/gi,
+                /\bfurthermore\b/gi,
+                /\bmoreover\b/gi
+            ];
+            fillers.forEach(f => { text = text.replace(f, ""); });
+            const words = text.split(/\s+/).filter(Boolean);
+            if (words.length > 6) {
+                const trimCount = Math.max(1, Math.floor(words.length * 0.15));
+                words.splice(words.length - trimCount, trimCount);
+                targetEl.innerText = words.join(" ") + ".";
+            } else {
+                targetEl.innerText = text;
+            }
+            const iframe = toolbar.parentElement.querySelector("iframe");
+            if (iframe) {
+                const doc = iframe.contentDocument || iframe.contentWindow?.document;
+                checkIframeOverflow(doc, toolbar, toolbar.getAttribute("data-type"));
+            }
+            return;
+        }
+
+        // Toolbar: Revert to Original
+        const revertBtn = e.target.closest(".editor-btn-revert");
+        if (revertBtn) {
+            const toolbar = revertBtn.closest(".editor-toolbar");
+            const jobId = toolbar.getAttribute("data-job-id");
+            const type = toolbar.getAttribute("data-type");
+
+            if (!confirm(`Are you sure you want to revert all changes to this ${type} back to the original generation?`)) {
+                return;
+            }
+
+            try {
+                const res = await fetch(`/api/jobs/${jobId}/content/${type}/revert`, { method: "POST" });
+                if (res.ok) {
+                    alert(`Reverted ${type} back to original version!`);
+                    if (window._currentViewingJobId) {
+                        viewJobContent(window._currentViewingJobId);
+                    }
+                } else {
+                    const errData = await res.json().catch(() => ({}));
+                    alert(`Revert failed: ${errData.detail || "No backup found"}`);
+                }
+            } catch (err) {
+                console.error("Revert error", err);
+                alert("Network error while reverting content.");
+            }
+            return;
+        }
+
+        // Toolbar: Save Changes
+        const saveBtn = e.target.closest(".editor-btn-save");
+        if (saveBtn) {
+            const toolbar = saveBtn.closest(".editor-toolbar");
+            const jobId = toolbar.getAttribute("data-job-id");
+            const type = toolbar.getAttribute("data-type");
+            const iframe = toolbar.parentElement.querySelector("iframe");
+            if (!iframe) return;
+
+            const doc = iframe.contentDocument || iframe.contentWindow?.document;
+            if (!doc) return;
+
+            saveBtn.disabled = true;
+            saveBtn.innerText = "💾 Saving...";
+
+            try {
+                if (type === "blog") {
+                    const title = (doc.querySelector("h1")?.innerText || "").trim();
+                    const subtitle = (doc.querySelector("p.text-stone-600, .blog-article-subtitle, p.dek")?.innerText || "").trim();
+                    const tldr = (doc.querySelector(".tldr-card p, blockquote")?.innerText || "").trim();
+
+                    const sections = [];
+                    const h2s = doc.querySelectorAll("h2");
+                    h2s.forEach((h2, idx) => {
+                        const heading = h2.innerText.trim();
+                        let contentParts = [];
+                        let next = h2.nextElementSibling;
+                        while (next && next.tagName !== "H2" && next.tagName !== "H1") {
+                            if (next.tagName === "P" && !next.closest(".tldr-card") && !next.closest("blockquote")) {
+                                const t = next.innerText.trim();
+                                if (t) contentParts.push(t);
+                            }
+                            next = next.nextElementSibling;
+                        }
+                        sections.push({
+                            heading: heading || `Section ${idx + 1}`,
+                            content: contentParts.join("\n\n")
+                        });
+                    });
+
+                    const payload = { title, subtitle, tldr, sections };
+                    const res = await fetch(`/api/jobs/${jobId}/content/blog`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (res.ok) {
+                        alert("Blog article updated and re-rendered successfully!");
+                        if (window._currentViewingJobId) viewJobContent(window._currentViewingJobId);
+                    } else {
+                        const err = await res.json().catch(() => ({}));
+                        alert(`Update failed: ${err.detail || "Server error"}`);
+                    }
+                } else if (type === "carousel") {
+                    const channel = toolbar.getAttribute("data-channel") || "instagram";
+                    const syncAll = toolbar.querySelector(".editor-sync-all")?.checked || false;
+
+                    // Prompt user about PNG re-rendering
+                    const rerenderImages = await promptRerenderConfirmation();
+
+                    const title = (doc.querySelector("h1, h2")?.innerText || "Social Carousel Deck").trim();
+                    const slides = [];
+                    const slideCards = doc.querySelectorAll(".slide-card, .deck-slide, section, .relative.w-full");
+                    slideCards.forEach((sCard, sIdx) => {
+                        const headline = (sCard.querySelector("h2, h3, .font-bold")?.innerText || "").trim();
+                        const bullets = Array.from(sCard.querySelectorAll("li, p")).map(el => el.innerText.trim()).filter(Boolean);
+                        slides.push({
+                            n: sIdx + 1,
+                            headline: headline || `Slide ${sIdx + 1}`,
+                            bullets: bullets.slice(0, 4)
+                        });
+                    });
+
+                    const payload = {
+                        channel: channel,
+                        sync_all: syncAll,
+                        rerender_images: rerenderImages,
+                        deck: { title, slides }
+                    };
+
+                    const res = await fetch(`/api/jobs/${jobId}/content/carousel`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (res.ok) {
+                        const data = await res.json();
+                        const msg = data.images_rerendered
+                            ? "Carousel deck & PNG slide images updated and re-rendered successfully!"
+                            : "Carousel deck HTML updated successfully!";
+                        alert(msg);
+                        if (window._currentViewingJobId) viewJobContent(window._currentViewingJobId);
+                    } else {
+                        const err = await res.json().catch(() => ({}));
+                        alert(`Update failed: ${err.detail || "Server error"}`);
+                    }
+                }
+            } catch (err) {
+                console.error("Save error", err);
+                alert("Failed to save content changes.");
+            } finally {
+                saveBtn.disabled = false;
+                saveBtn.innerText = "💾 Save Changes";
             }
             return;
         }
