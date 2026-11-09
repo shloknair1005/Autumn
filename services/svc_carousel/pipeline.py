@@ -2,8 +2,9 @@
 
 import json
 import re
+import shutil
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from shared.config import DATA_DIR
 from shared import registry
 from shared.llm import generate
@@ -153,4 +154,169 @@ def run_carousel_pipeline(
         "files": files_to_record,
         "channels": target_channels,
         "slide_count": total_slide_count,
+    }
+
+
+def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Update existing carousel content, preserving original backup on first edit."""
+    job_dir = DATA_DIR / "jobs" / job_id
+    if not job_dir.exists():
+        raise ValueError(f"Job directory not found for job_id: '{job_id}'")
+
+    root_json = job_dir / "carousel.json"
+    root_html = job_dir / "carousel.html"
+    orig_json = job_dir / "carousel.orig.json"
+    orig_html = job_dir / "carousel.orig.html"
+
+    # 1. Preserve backup on first edit
+    if not orig_json.exists() and root_json.exists():
+        shutil.copyfile(root_json, orig_json)
+    if not orig_html.exists() and root_html.exists():
+        shutil.copyfile(root_html, orig_html)
+
+    # 2. Extract payload fields
+    channel = (payload.get("channel") or "instagram").lower()
+    sync_all = bool(payload.get("sync_all", False))
+    deck = payload.get("deck") or payload
+    title = (deck.get("title") or "Social Carousel Deck").strip()
+
+    brand = get_brand_settings()
+
+    # 3. Detect present channel directories
+    channel_dirs = [d for d in job_dir.iterdir() if d.is_dir() and d.name.startswith("carousel_")]
+    target_channels = [d.name.replace("carousel_", "") for d in channel_dirs]
+    if not target_channels:
+        target_channels = [channel]
+
+    if sync_all:
+        for ch in target_channels:
+            ch_dir = job_dir / f"carousel_{ch}"
+            ch_dir.mkdir(parents=True, exist_ok=True)
+            ch_json = ch_dir / "carousel.json"
+            ch_html = ch_dir / "carousel.html"
+
+            ch_deck = dict(deck)
+            ch_deck["channel"] = ch
+            with open(ch_json, "w", encoding="utf-8") as f:
+                json.dump(ch_deck, f, indent=2)
+
+            ch_html_content = generate_carousel_html(deck_data=ch_deck, channel=ch, brand=brand)
+            with open(ch_html, "w", encoding="utf-8") as f:
+                f.write(ch_html_content)
+
+        # Update root files
+        with open(root_json, "w", encoding="utf-8") as f:
+            json.dump(deck, f, indent=2)
+        root_html_content = generate_carousel_html(deck_data=deck, channel=channel, brand=brand)
+        with open(root_html, "w", encoding="utf-8") as f:
+            f.write(root_html_content)
+    else:
+        ch_dir = job_dir / f"carousel_{channel}"
+        ch_dir.mkdir(parents=True, exist_ok=True)
+        ch_json = ch_dir / "carousel.json"
+        ch_html = ch_dir / "carousel.html"
+
+        ch_deck = dict(deck)
+        ch_deck["channel"] = channel
+        with open(ch_json, "w", encoding="utf-8") as f:
+            json.dump(ch_deck, f, indent=2)
+
+        ch_html_content = generate_carousel_html(deck_data=ch_deck, channel=channel, brand=brand)
+        with open(ch_html, "w", encoding="utf-8") as f:
+            f.write(ch_html_content)
+
+        if channel in ("instagram", target_channels[0]):
+            with open(root_json, "w", encoding="utf-8") as f:
+                json.dump(ch_deck, f, indent=2)
+            with open(root_html, "w", encoding="utf-8") as f:
+                f.write(ch_html_content)
+
+    from shared.queries_content import update_content_title
+    update_content_title(job_id=job_id, format_type="carousel", title=title)
+
+    return {
+        "status": "updated",
+        "job_id": job_id,
+        "title": title,
+        "channel": channel,
+        "sync_all": sync_all,
+        "has_backup": orig_json.exists(),
+    }
+
+
+def revert_carousel_content(job_id: str) -> Dict[str, Any]:
+    """Revert carousel content to original version before edits."""
+    job_dir = DATA_DIR / "jobs" / job_id
+    if not job_dir.exists():
+        raise ValueError(f"Job directory not found for job_id: '{job_id}'")
+
+    root_json = job_dir / "carousel.json"
+    root_html = job_dir / "carousel.html"
+    orig_json = job_dir / "carousel.orig.json"
+    orig_html = job_dir / "carousel.orig.html"
+
+    if not orig_json.exists():
+        raise ValueError("No original backup exists to revert for this carousel.")
+
+    shutil.copyfile(orig_json, root_json)
+    if orig_html.exists():
+        shutil.copyfile(orig_html, root_html)
+
+    with open(orig_json, "r", encoding="utf-8") as f:
+        orig_deck = json.load(f)
+
+    brand = get_brand_settings()
+
+    channel_dirs = [d for d in job_dir.iterdir() if d.is_dir() and d.name.startswith("carousel_")]
+    for ch_dir in channel_dirs:
+        ch = ch_dir.name.replace("carousel_", "")
+        ch_deck = dict(orig_deck)
+        ch_deck["channel"] = ch
+        with open(ch_dir / "carousel.json", "w", encoding="utf-8") as f:
+            json.dump(ch_deck, f, indent=2)
+        ch_html_content = generate_carousel_html(deck_data=ch_deck, channel=ch, brand=brand)
+        with open(ch_dir / "carousel.html", "w", encoding="utf-8") as f:
+            f.write(ch_html_content)
+
+    orig_json.unlink(missing_ok=True)
+    if orig_html.exists():
+        orig_html.unlink(missing_ok=True)
+
+    title = orig_deck.get("title", "Social Carousel Deck")
+    from shared.queries_content import update_content_title
+    update_content_title(job_id=job_id, format_type="carousel", title=title)
+
+    return {
+        "status": "reverted",
+        "job_id": job_id,
+        "title": title,
+        "has_backup": False,
+    }
+
+
+def trim_text_ai(text: str, target_reduction_pct: int = 20, context: str = "general") -> Dict[str, Any]:
+    """Fast AI copy condensation for visual container fit."""
+    if not text or not str(text).strip():
+        return {"trimmed_text": "", "original_length": 0, "trimmed_length": 0, "reduction_pct": 0.0}
+
+    clean_text = str(text).strip()
+    orig_len = len(clean_text)
+    pct = max(10, min(50, target_reduction_pct))
+
+    system = (
+        f"You are an expert technical editor. Condense the input text by approximately {pct}% "
+        "to fit into a strict visual container without overflowing. "
+        "Preserve key technical concepts, active voice, and precision. "
+        "Return ONLY the tightened text with NO quotation marks, NO introductions, and NO conversational filler."
+    )
+    user = f"Condense this text:\n\n{clean_text}"
+    trimmed = generate(system, user).strip()
+    if trimmed.startswith('"') and trimmed.endswith('"') and len(trimmed) > 1:
+        trimmed = trimmed[1:-1].strip()
+
+    return {
+        "trimmed_text": trimmed,
+        "original_length": orig_len,
+        "trimmed_length": len(trimmed),
+        "reduction_pct": round((1 - len(trimmed) / max(orig_len, 1)) * 100, 1),
     }

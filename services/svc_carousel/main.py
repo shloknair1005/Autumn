@@ -4,7 +4,12 @@ from typing import Any, Dict, List, Optional
 from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel, Field
 
-from services.svc_carousel.pipeline import run_carousel_pipeline
+from services.svc_carousel.pipeline import (
+    run_carousel_pipeline,
+    update_carousel_content,
+    revert_carousel_content,
+    trim_text_ai,
+)
 
 app = FastAPI(title="svc-carousel")
 
@@ -15,6 +20,20 @@ class RenderRequest(BaseModel):
     template_id: Optional[str] = Field(default="classic")
     target_channels: Optional[List[str]] = Field(default=None)
     options: Optional[Dict[str, Any]] = None
+
+
+class CarouselUpdateRequest(BaseModel):
+    channel: Optional[str] = Field(default="instagram")
+    sync_all: Optional[bool] = Field(default=False)
+    deck: Optional[Dict[str, Any]] = None
+    title: Optional[str] = None
+    slides: Optional[List[Dict[str, Any]]] = None
+
+
+class TrimRequest(BaseModel):
+    text: str
+    target_reduction_pct: Optional[int] = Field(default=20)
+    context: Optional[str] = Field(default="carousel_slide")
 
 
 @app.get("/health")
@@ -50,4 +69,61 @@ def render(req: RenderRequest):
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Carousel generation error: {str(e)}",
+        )
+
+
+@app.patch("/carousel/content/{job_id}")
+def update_content(job_id: str, req: CarouselUpdateRequest):
+    try:
+        payload = req.model_dump(exclude_unset=True)
+        # If slides or title passed at top-level without explicit 'deck' wrapper
+        if not payload.get("deck"):
+            deck = {}
+            if payload.get("title"):
+                deck["title"] = payload["title"]
+            if payload.get("slides"):
+                deck["slides"] = payload["slides"]
+            if deck:
+                payload["deck"] = deck
+        return update_carousel_content(job_id=job_id, payload=payload)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND if "not found" in str(ve).lower() else status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(ve),
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to update carousel content: {str(e)}",
+        )
+
+
+@app.post("/carousel/content/{job_id}/revert")
+def revert_content(job_id: str):
+    try:
+        return revert_carousel_content(job_id=job_id)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(ve),
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to revert carousel content: {str(e)}",
+        )
+
+
+@app.post("/carousel/trim-ai")
+def trim_ai(req: TrimRequest):
+    try:
+        return trim_text_ai(
+            text=req.text,
+            target_reduction_pct=req.target_reduction_pct or 20,
+            context=req.context or "carousel_slide",
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to condense text with AI: {str(e)}",
         )

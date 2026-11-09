@@ -4,6 +4,7 @@ import base64
 import json
 import logging
 import re
+import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import httpx
@@ -617,4 +618,161 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
         "title": title,
         "files": files,
         "infographics": rendered_infographics,
+    }
+
+
+def update_blog_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Update existing blog content, preserving original backup on first edit."""
+    job_dir = DATA_DIR / "jobs" / job_id
+    if not job_dir.exists():
+        raise ValueError(f"Job directory not found for job_id: '{job_id}'")
+
+    md_path = job_dir / "blog.md"
+    html_path = job_dir / "blog.html"
+    orig_md_path = job_dir / "blog.orig.md"
+    orig_html_path = job_dir / "blog.orig.html"
+
+    # 1. Preserve backup on first edit
+    if not orig_md_path.exists() and md_path.exists():
+        shutil.copyfile(md_path, orig_md_path)
+    if not orig_html_path.exists() and html_path.exists():
+        shutil.copyfile(html_path, orig_html_path)
+
+    # 2. Extract fields from payload (can be direct or nested inside 'draft')
+    draft_data = payload.get("draft") if isinstance(payload.get("draft"), dict) else payload
+
+    title = (draft_data.get("title") or "Updated Blog Post").strip()
+    subtitle = (draft_data.get("subtitle") or "").strip()
+    tldr = (draft_data.get("tldr") or "").strip()
+    reading_time = (draft_data.get("reading_time") or "8 min read").strip()
+    sections = draft_data.get("sections") or []
+    tags = draft_data.get("tags") or ["Architecture", "Engineering", "Systems"]
+
+    # 3. Preserve infographics: check draft or inspect job_dir
+    rendered_infographics = draft_data.get("rendered_infographics") or []
+    if not rendered_infographics:
+        for idx in range(10):
+            p = job_dir / f"infographic_{idx}.png"
+            if p.exists():
+                b64_str = base64.b64encode(p.read_bytes()).decode("ascii")
+                data_uri = f"data:image/png;base64,{b64_str}"
+                rendered_infographics.append({
+                    "filename": p.name,
+                    "full_path": str(p.resolve()),
+                    "data_uri": data_uri,
+                    "ref_id": f"infographic_{idx}",
+                    "title": f"Infographic {idx}",
+                    "caption": "",
+                    "section_target": max(0, idx - 1),
+                })
+
+    # 4. Resolve template strategy
+    template_id = payload.get("template_id") or "classic"
+    try:
+        from shared.db import connect
+        conn = connect()
+        cur = conn.execute("SELECT template FROM content_items WHERE job_id = ? AND format = 'blog';", (job_id,))
+        row = cur.fetchone()
+        if row and row["template"]:
+            template_id = row["template"]
+        conn.close()
+    except Exception:
+        pass
+
+    try:
+        strategy = registry.create("blog_template", template_id)
+    except Exception:
+        strategy = registry.create("blog_template", "classic")
+
+    brand = get_brand_settings()
+    draft = _normalize_editorial_draft({
+        "title": title,
+        "subtitle": subtitle,
+        "tldr": tldr,
+        "reading_time": reading_time,
+        "sections": sections,
+        "tags": tags,
+        "rendered_infographics": rendered_infographics,
+    })
+
+    rendered = strategy.render(draft, brand=brand)
+    md_path.write_text(rendered["markdown"], encoding="utf-8")
+    html_path.write_text(rendered["html"], encoding="utf-8")
+
+    from shared.queries_content import update_content_title
+    update_content_title(job_id=job_id, format_type="blog", title=title)
+
+    return {
+        "status": "updated",
+        "job_id": job_id,
+        "title": title,
+        "has_backup": orig_md_path.exists(),
+        "files": [str(md_path.resolve()), str(html_path.resolve())],
+    }
+
+
+def revert_blog_content(job_id: str) -> Dict[str, Any]:
+    """Revert blog content to original version before edits."""
+    job_dir = DATA_DIR / "jobs" / job_id
+    if not job_dir.exists():
+        raise ValueError(f"Job directory not found for job_id: '{job_id}'")
+
+    md_path = job_dir / "blog.md"
+    html_path = job_dir / "blog.html"
+    orig_md_path = job_dir / "blog.orig.md"
+    orig_html_path = job_dir / "blog.orig.html"
+
+    if not orig_md_path.exists():
+        raise ValueError("No original backup exists to revert for this blog.")
+
+    shutil.copyfile(orig_md_path, md_path)
+    if orig_html_path.exists():
+        shutil.copyfile(orig_html_path, html_path)
+
+    # Clean up backups once restored
+    orig_md_path.unlink(missing_ok=True)
+    if orig_html_path.exists():
+        orig_html_path.unlink(missing_ok=True)
+
+    # Extract restored title
+    content = md_path.read_text(encoding="utf-8")
+    m = re.search(r"^#\s+(.+)$", content, re.MULTILINE)
+    title = m.group(1).strip() if m else "Blog Post"
+
+    from shared.queries_content import update_content_title
+    update_content_title(job_id=job_id, format_type="blog", title=title)
+
+    return {
+        "status": "reverted",
+        "job_id": job_id,
+        "title": title,
+        "has_backup": False,
+    }
+
+
+def trim_text_ai(text: str, target_reduction_pct: int = 20, context: str = "general") -> Dict[str, Any]:
+    """Fast AI copy condensation for visual container fit."""
+    if not text or not str(text).strip():
+        return {"trimmed_text": "", "original_length": 0, "trimmed_length": 0, "reduction_pct": 0.0}
+
+    clean_text = str(text).strip()
+    orig_len = len(clean_text)
+    pct = max(10, min(50, target_reduction_pct))
+
+    system = (
+        f"You are an expert technical editor. Condense the input text by approximately {pct}% "
+        "to fit into a strict visual container without overflowing. "
+        "Preserve key technical concepts, active voice, and precision. "
+        "Return ONLY the tightened text with NO quotation marks, NO introductions, and NO conversational filler."
+    )
+    user = f"Condense this text:\n\n{clean_text}"
+    trimmed = generate(system, user).strip()
+    if trimmed.startswith('"') and trimmed.endswith('"') and len(trimmed) > 1:
+        trimmed = trimmed[1:-1].strip()
+
+    return {
+        "trimmed_text": trimmed,
+        "original_length": orig_len,
+        "trimmed_length": len(trimmed),
+        "reduction_pct": round((1 - len(trimmed) / max(orig_len, 1)) * 100, 1),
     }

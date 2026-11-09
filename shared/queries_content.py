@@ -206,3 +206,27 @@ def get_template(
     finally:
         if should_close:
             conn.close()
+
+
+def update_content_title(
+    job_id: str,
+    format_type: str,
+    title: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> bool:
+    """Update title of an existing content item."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    try:
+        cur = conn.execute(
+            "UPDATE content_items SET title = ? WHERE job_id = ? AND format = ?;",
+            (title, job_id, format_type),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        if should_close:
+            conn.close()

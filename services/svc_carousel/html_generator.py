@@ -59,7 +59,7 @@ def get_channel_specs(channel: str) -> Dict[str, Any]:
 
 def _render_hook_circuit(slide: Dict[str, Any], brand_cat: str, brand_series: str, counter: str, swipe_cue: str) -> str:
     kicker = _escape(slide.get("kicker") or "EXECUTIVE BLUEPRINT")
-    title = _escape(slide.get("title") or "The Architecture of Modern Systems")
+    title = _escape(slide.get("title") or slide.get("headline") or "The Architecture of Modern Systems")
     subtitle = _escape(slide.get("subtitle") or slide.get("notes") or "A breakdown of scalable engineering principles and zero-friction execution.")
     nodes = slide.get("circuit_nodes") or [
         {"badge": "Step 1", "title": "Raw Intake", "sub": "Raw Source"},
@@ -113,7 +113,7 @@ def _render_hook_circuit(slide: Dict[str, Any], brand_cat: str, brand_series: st
 
 def _render_comparison(slide: Dict[str, Any], brand_cat: str, counter: str, swipe_cue: str) -> str:
     kicker = _escape(slide.get("kicker") or "THE BOTTLENECK")
-    title = _escape(slide.get("title") or "Solving The Engineering Bottleneck")
+    title = _escape(slide.get("title") or slide.get("headline") or "Solving The Engineering Bottleneck")
     old_way = slide.get("old_way") or {
         "label": "THE OLD WAY",
         "badge": "High Friction",
@@ -169,7 +169,7 @@ def _render_comparison(slide: Dict[str, Any], brand_cat: str, counter: str, swip
 
 def _render_pipeline_steps(slide: Dict[str, Any], brand_cat: str, counter: str, swipe_cue: str) -> str:
     kicker = _escape(slide.get("kicker") or "AUTOMATED INTEGRITY")
-    title = _escape(slide.get("title") or "The Guardrail Gate: Zero AI Fluff")
+    title = _escape(slide.get("title") or slide.get("headline") or "The Guardrail Gate: Zero AI Fluff")
     steps = slide.get("steps") or [
         {"num": 1, "title": "Deterministic Extraction", "badge": "$0 Compute", "desc": "Local speech transcription and timestamped high-res frame capture.", "code": "faster-whisper"},
         {"num": 2, "title": "Guardrail Audit Gate", "badge": "AI Reviewer", "desc": "Audits logic against company standards before marketing copy is synthesized."},
@@ -225,7 +225,7 @@ def _render_pipeline_steps(slide: Dict[str, Any], brand_cat: str, counter: str, 
 
 def _render_multiplier_streams(slide: Dict[str, Any], brand_cat: str, counter: str, swipe_cue: str) -> str:
     kicker = _escape(slide.get("kicker") or "MULTIPLIER EFFECT")
-    title = _escape(slide.get("title") or "1 Input Drop &rarr; 3 Verified Asset Streams")
+    title = _escape(slide.get("title") or slide.get("headline") or "1 Input Drop &rarr; 3 Verified Asset Streams")
     streams = slide.get("streams") or [
         {"color": "teal", "title": "Social Carousel Deck", "badge": "PDF / PNG", "desc": "Structured 5-slide breakdown: Problem &rarr; Fix &rarr; Real metrics &rarr; Takeaways."},
         {"color": "sky", "title": "Long-Form Tech Blog", "badge": "Markdown + HTML", "desc": "Deep technical article with embedded high-res infographics and diagrams."},
@@ -271,7 +271,7 @@ def _render_multiplier_streams(slide: Dict[str, Any], brand_cat: str, counter: s
 
 def _render_metric_grid_cta(slide: Dict[str, Any], brand_cat: str, brand_handle: str, counter: str, cta_action: str) -> str:
     kicker = _escape(slide.get("kicker") or "ENGINEERING ROI")
-    title = _escape(slide.get("title") or "The Math of Zero-Friction Content Engine")
+    title = _escape(slide.get("title") or slide.get("headline") or "The Math of Zero-Friction Content Engine")
     metrics = slide.get("metrics") or [
         {"val": "15m", "label": "Dev Time", "sub": "90% Time Saved", "color": "stone-900"},
         {"val": "< 3m", "label": "Pipeline Run", "sub": "Fully Autonomous", "color": "sky-600"},
@@ -327,7 +327,7 @@ def _render_metric_grid_cta(slide: Dict[str, Any], brand_cat: str, brand_handle:
 
 
 def _render_fallback_card(slide: Dict[str, Any], brand_cat: str, counter: str, swipe_cue: str) -> str:
-    title = _escape(slide.get("title", f"Slide {counter}"))
+    title = _escape(slide.get("title") or slide.get("headline") or f"Slide {counter}")
     bullets = slide.get("bullets", [])
     bullets_html = "".join([
         f'<div class="bg-white border border-[#E7E4DD] rounded-xl p-3 shadow-sm flex items-start gap-2.5">'
