@@ -102,3 +102,60 @@ Topic Focus: Explaining vector indexes at scale.
 
     assert "TARGET TOPIC: Vector Database Sharding" in user
     assert "MANDATORY REQUIREMENT: The video script MUST be strictly and directly focused on explaining 'Vector Database Sharding'" in user
+
+
+def test_blog_leaked_schema_title_and_subtitle_are_grounded_to_topic():
+    from services.svc_blog.pipeline import _extract_json
+
+    # Simulate LLM outputting the exact leaked schema title & subtitle while generating correct topic sections
+    leaked_llm_json = """
+    {
+        "title": "How to Build an AI Operating System: An Architectural Guide",
+        "subtitle": "A step-by-step engineering blueprint to unblock autonomous agentic execution",
+        "reading_time": "9 min read",
+        "tldr": "End-to-end blueprint for a production-grade AI-driven film-making pipeline.",
+        "sections": [
+            {
+                "kicker": "STEP 01 // NARRATIVE INGESTION",
+                "heading": "Step 1: Controlled Script-to-Metadata Pipeline",
+                "content": "Parse screenplays into structured shot lists and narrative metadata."
+            }
+        ]
+    }
+    """
+
+    # Run extraction with topic "AI in film making" and template "how_to"
+    draft = _extract_json(
+        leaked_llm_json,
+        opts={"topic": "AI in film making"},
+        transcript="# PRIMARY TARGET TOPIC: AI in film making",
+        template_id="how_to",
+    )
+
+    # Must NOT have leaked AI Operating System title
+    assert "AI Operating System" not in draft["title"]
+    assert "How to Build Ai In Film Making: An Architectural Guide" in draft["title"]
+    # Must NOT have leaked autonomous agentic execution subtitle
+    assert "autonomous agentic execution" not in draft["subtitle"]
+    assert "AI in film making" in draft["subtitle"]
+    # Section content preserved
+    assert "Script-to-Metadata" in draft["sections"][0]["heading"]
+
+
+def test_blog_templates_have_topic_placeholders_and_title_instructions():
+    import services.svc_blog.templates.how_to
+    import services.svc_blog.templates.listicle
+
+    how_to = registry.create("blog_template", "how_to")
+    sys_h, user_h = how_to.build_prompt("Context", opts={"topic": "AI in film making"})
+    assert "CRITICAL TITLE & SUBTITLE INSTRUCTIONS" in sys_h
+    assert "AI Operating System" not in sys_h
+    assert "[Target Topic]" in sys_h
+    assert "AI in film making" in user_h
+
+    listicle = registry.create("blog_template", "listicle")
+    sys_l, user_l = listicle.build_prompt("Context", opts={"topic": "AI in film making"})
+    assert "CRITICAL TITLE & SUBTITLE INSTRUCTIONS" in sys_l
+    assert "AI Operating System" not in sys_l
+    assert "[Target Topic]" in sys_l
+    assert "AI in film making" in user_l

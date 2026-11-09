@@ -198,19 +198,101 @@ def _parse_markdown_draft(text: str) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dict[str, Any]:
-    """Ensure all Modern Data 101 editorial fields exist with sensible fallbacks."""
+def _normalize_editorial_draft(
+    draft: Dict[str, Any],
+    raw_text: str = "",
+    opts: Optional[Dict[str, Any]] = None,
+    transcript: str = "",
+    template_id: str = "classic",
+) -> Dict[str, Any]:
+    """Ensure all Modern Data 101 editorial fields exist with sensible fallbacks and strict topic grounding."""
+    topic_target = ""
+    if opts and opts.get("topic"):
+        topic_target = str(opts["topic"]).strip()
+    if not topic_target and transcript:
+        m_top = re.search(r"#\s*PRIMARY TARGET TOPIC:\s*([^\n]+)", transcript)
+        if m_top:
+            topic_target = m_top.group(1).strip()
+
+    leaked_example_titles = {
+        "how to build an ai operating system: an architectural guide",
+        "how to build an ai operating system",
+        "5 core pillars of a true enterprise ai operating system",
+        "five core architectural pillars: building an autonomous enterprise ai system",
+        "architectural essay title",
+        "generated architectural essay",
+        "generated blog post",
+        "architectural essay",
+        "deck title",
+        "video title",
+        "how to build [target topic]: an architectural guide",
+        "5 core architectural pillars of [target topic]",
+        "[target topic]: an architectural deep dive",
+    }
+
+    def _is_invalid_title(t: str) -> bool:
+        t_clean = t.strip().lower()
+        if not t_clean:
+            return True
+        if t_clean in leaked_example_titles:
+            # If the user specifically requested AI Operating System, then it's valid
+            if "ai operating system" in t_clean and topic_target and ("operating system" in topic_target.lower() or "ai os" in topic_target.lower()):
+                return False
+            return True
+        if t_clean.startswith("<") and t_clean.endswith(">"):
+            return True
+        if "target topic" in t_clean or "placeholder" in t_clean:
+            return True
+        if t_clean.startswith("architectural essay title"):
+            return True
+        # If model copied "AI Operating System" when topic is not about AI OS
+        if ("ai operating system" in t_clean or "enterprise ai operating system" in t_clean) and topic_target and "operating system" not in topic_target.lower() and "ai os" not in topic_target.lower():
+            return True
+        # If model copied "The Semantic Medallion" when topic is not about semantic/medallion
+        if "the semantic medallion" in t_clean and topic_target and "semantic" not in topic_target.lower() and "medallion" not in topic_target.lower():
+            return True
+        return False
+
+    leaked_example_subtitles = {
+        "a step-by-step engineering blueprint to unblock autonomous agentic execution",
+        "why standalone llm wrappers fail and how to engineer governed organizational autonomy",
+        "explanatory subtitle or dek",
+        "a step-by-step engineering blueprint to implement [target topic]",
+        "how to engineer scalable, governed systems for [target topic]",
+        "how to engineer resilient, production-grade systems for [target topic]",
+    }
+
+    def _is_invalid_subtitle(st: str) -> bool:
+        st_clean = st.strip().lower()
+        if not st_clean:
+            return True
+        if st_clean in leaked_example_subtitles:
+            if "autonomous agentic execution" in st_clean and topic_target and "agentic" in topic_target.lower():
+                return False
+            return True
+        if st_clean.startswith("<") and st_clean.endswith(">"):
+            return True
+        if "target topic" in st_clean or "placeholder" in st_clean:
+            return True
+        if "unblock autonomous agentic execution" in st_clean and topic_target and "agentic" not in topic_target.lower():
+            return True
+        if "standalone llm wrappers fail" in st_clean and topic_target and "wrapper" not in topic_target.lower():
+            return True
+        if "how you can transform raw data sources" in st_clean and topic_target and "data source" not in topic_target.lower() and "medallion" not in topic_target.lower():
+            return True
+        return False
+
     title = (draft.get("title") or "").strip()
-    if not title or title == "Generated Architectural Essay" or title.startswith("{"):
+    if not title or _is_invalid_title(title) or title.startswith("{"):
         if raw_text:
             m = re.search(r'"title"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', raw_text)
             if m:
                 try:
-                    title = json.loads(f'"{m.group(1)}"')
+                    cand = json.loads(f'"{m.group(1)}"')
                 except Exception:
-                    title = m.group(1)
-    if not title:
-        title = "Generated Architectural Essay"
+                    cand = m.group(1)
+                if not _is_invalid_title(cand):
+                    title = cand
     title = _clean_json_leak(title)
 
     sections = draft.get("sections") or []
@@ -220,12 +302,30 @@ def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dic
         unpacked = extract_json_heuristic(str(sections[0].get("content", "")))
         if unpacked and unpacked.get("sections"):
             sections = unpacked["sections"]
-            if unpacked.get("title") and (not title or title == "Generated Architectural Essay"):
+            if unpacked.get("title") and (not title or _is_invalid_title(title)):
                 title = unpacked["title"]
-            if unpacked.get("subtitle") and not subtitle:
-                subtitle = unpacked["subtitle"]
-            if unpacked.get("tldr") and not tldr:
-                tldr = unpacked["tldr"]
+            if unpacked.get("subtitle") and not draft.get("subtitle"):
+                draft["subtitle"] = unpacked["subtitle"]
+            if unpacked.get("tldr") and not draft.get("tldr"):
+                draft["tldr"] = unpacked["tldr"]
+
+    if not title or _is_invalid_title(title):
+        if topic_target:
+            if template_id == "how_to":
+                title = f"How to Build {topic_target.title()}: An Architectural Guide"
+            elif template_id == "listicle":
+                title = f"5 Core Architectural Pillars of {topic_target.title()}"
+            else:
+                title = f"{topic_target.title()}: An Architectural Guide"
+        elif sections and sections[0].get("heading") and not sections[0]["heading"].startswith("Section"):
+            clean_h = re.sub(r'^(?:Step|Part|Pillar|\d+[\.:])\s*', '', sections[0]["heading"], flags=re.IGNORECASE).strip()
+            if template_id == "how_to":
+                title = f"How to Implement {clean_h}: An Architectural Guide"
+            else:
+                title = f"{clean_h}: An Architectural Guide"
+        else:
+            title = "Generated Architectural Essay"
+    title = _clean_json_leak(title)
 
     if not sections and raw_text:
         sections = [{"heading": "Overview", "content": _clean_json_leak(raw_text.strip())}]
@@ -244,20 +344,30 @@ def _normalize_editorial_draft(draft: Dict[str, Any], raw_text: str = "") -> Dic
             est_min = max(3, total_words // 200)
             reading_time = f"{est_min} min read"
 
-    subtitle = draft.get("subtitle")
-    if not subtitle or subtitle.startswith("{"):
+    subtitle = (draft.get("subtitle") or "").strip()
+    if not subtitle or _is_invalid_subtitle(subtitle) or subtitle.startswith("{"):
         if raw_text:
             m = re.search(r'"subtitle"\s*:\s*"([^"\\]*(?:\\.[^"\\]*)*)"', raw_text)
             if m:
                 try:
-                    subtitle = json.loads(f'"{m.group(1)}"')
+                    cand_st = json.loads(f'"{m.group(1)}"')
                 except Exception:
-                    subtitle = m.group(1)
-        if not subtitle:
-            if sections and sections[0].get("heading") and not sections[0]["heading"].startswith("Section"):
-                subtitle = f"An architectural deep-dive into {sections[0]['heading'].lower()} and scalable systems."
+                    cand_st = m.group(1)
+                if not _is_invalid_subtitle(cand_st):
+                    subtitle = cand_st
+    subtitle = _clean_json_leak(subtitle)
+    if not subtitle or _is_invalid_subtitle(subtitle):
+        if topic_target:
+            if template_id == "how_to":
+                subtitle = f"A step-by-step engineering blueprint and implementation guide for {topic_target}."
+            elif template_id == "listicle":
+                subtitle = f"Strategic architectural breakdown and key design patterns for {topic_target}."
             else:
-                subtitle = f"An architectural exploration of {title.lower()}."
+                subtitle = f"An architectural deep-dive into {topic_target} and scalable production systems."
+        elif sections and sections[0].get("heading") and not sections[0]["heading"].startswith("Section"):
+            subtitle = f"An architectural deep-dive into {sections[0]['heading'].lower()} and scalable systems."
+        else:
+            subtitle = f"An architectural exploration of {title.lower()}."
     subtitle = _clean_json_leak(subtitle)
 
     tldr = draft.get("tldr")
@@ -479,8 +589,13 @@ def extract_json_heuristic(text: str) -> Dict[str, Any]:
     return draft
 
 
-def _extract_json(text: str) -> Dict[str, Any]:
-    """Extract JSON object from LLM response string with automatic repair and fallback."""
+def _extract_json(
+    text: str,
+    opts: Optional[Dict[str, Any]] = None,
+    transcript: str = "",
+    template_id: str = "classic",
+) -> Dict[str, Any]:
+    """Extract JSON object from LLM response string with automatic repair, fallback, and topic grounding."""
     text_clean = text.strip()
     match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text_clean, re.DOTALL)
     if match:
@@ -492,7 +607,7 @@ def _extract_json(text: str) -> Dict[str, Any]:
     # 1. Direct JSON parse
     try:
         parsed = json.loads(text_clean)
-        return _normalize_editorial_draft(parsed, raw_text=text_clean)
+        return _normalize_editorial_draft(parsed, raw_text=text_clean, opts=opts, transcript=transcript, template_id=template_id)
     except Exception:
         pass
 
@@ -500,19 +615,19 @@ def _extract_json(text: str) -> Dict[str, Any]:
     repaired = repair_truncated_json(text_clean)
     if repaired and isinstance(repaired, dict) and repaired.get("sections"):
         logger.info("Successfully repaired truncated LLM JSON response.")
-        return _normalize_editorial_draft(repaired, raw_text=text_clean)
+        return _normalize_editorial_draft(repaired, raw_text=text_clean, opts=opts, transcript=transcript, template_id=template_id)
 
     # 3. Regex heuristic extraction
     heuristic = extract_json_heuristic(text_clean)
     if heuristic and (heuristic.get("sections") or heuristic.get("title")):
         logger.info("Extracted editorial structure via regex heuristic parser.")
-        return _normalize_editorial_draft(heuristic, raw_text=text_clean)
+        return _normalize_editorial_draft(heuristic, raw_text=text_clean, opts=opts, transcript=transcript, template_id=template_id)
 
     # 4. Native Markdown parser fallback
     md_draft = _parse_markdown_draft(text_clean)
     if md_draft and (md_draft.get("sections") or md_draft.get("title")):
         logger.info("Extracted editorial structure via markdown parser.")
-        return _normalize_editorial_draft(md_draft, raw_text=text_clean)
+        return _normalize_editorial_draft(md_draft, raw_text=text_clean, opts=opts, transcript=transcript, template_id=template_id)
 
     # 5. Ultimate fallback (clean text so raw JSON syntax is never shown)
     clean_prose = _clean_json_leak(text_clean)
@@ -521,7 +636,7 @@ def _extract_json(text: str) -> Dict[str, Any]:
         "sections": [{"heading": "Architectural Breakdown", "content": clean_prose.strip()}],
         "tags": ["Architecture"],
     }
-    return _normalize_editorial_draft(fallback, raw_text=text_clean)
+    return _normalize_editorial_draft(fallback, raw_text=text_clean, opts=opts, transcript=transcript, template_id=template_id)
 
 
 def get_brand_settings() -> Dict[str, str]:
@@ -567,7 +682,7 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
 
     system_prompt, user_prompt = strategy.build_prompt(transcript, opts, template_body)
     raw_response = generate(system_prompt, user_prompt)
-    draft = _extract_json(raw_response)
+    draft = _extract_json(raw_response, opts=opts, transcript=transcript, template_id=template_id)
 
     title = draft.get("title", "Generated Blog Post")
     sections = draft.get("sections") or []

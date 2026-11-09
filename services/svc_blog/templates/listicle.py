@@ -15,10 +15,13 @@ class ListicleTemplate:
             "You are a strategic technical leader and systems thinker in the style of Modern Data 101.\n"
             "You turn engineering insights into high-impact, numbered architectural essays "
             "(800 - 1,200 words across 3-4 core architectural pillars) that challenge conventional industry paradigms.\n\n"
+            "CRITICAL TITLE & SUBTITLE INSTRUCTIONS:\n"
+            "- 'title': You MUST write a numbered architectural pillars title specifically created for the requested TARGET TOPIC (e.g. '5 Core Architectural Pillars of [Topic]' or '3 Non-Negotiable Pillars of [Topic]'). Never output generic titles, examples, or placeholder text.\n"
+            "- 'subtitle': You MUST write a strategic subtitle specifically explaining the paradigm shift for the TARGET TOPIC.\n\n"
             "Always respond with pure valid JSON matching this schema:\n"
             "{\n"
-            '  "title": "5 Core Pillars of a True Enterprise AI Operating System",\n'
-            '  "subtitle": "Why standalone LLM wrappers fail and how to engineer governed organizational autonomy",\n'
+            '  "title": "5 Core Architectural Pillars of [Target Topic]",\n'
+            '  "subtitle": "How to engineer resilient, production-grade systems for [Target Topic]",\n'
             '  "reading_time": "7 min read",\n'
             '  "tldr": "Executive synthesis explaining why traditional architectures fail, outlining the 5 non-negotiable pillars, and highlighting measurable ROI.",\n'
             '  "sections": [\n'
@@ -91,6 +94,7 @@ class ListicleTemplate:
             topic_instruction = (
                 f"TARGET TOPIC: {topic_target}\n"
                 f"MANDATORY REQUIREMENT: The essay MUST be strictly and deeply focused on '{topic_target}'. "
+                f"The 'title' and 'subtitle' MUST be specifically crafted about '{topic_target}' (e.g. '5 Core Architectural Pillars of {topic_target}'). "
                 f"Every pillar, narrative analysis, quantitative metric, and comparative matrix must directly evaluate '{topic_target}'. "
                 f"Do NOT divert to generic definitions or tangential topics.\n\n"
             )

@@ -15,10 +15,13 @@ class HowToTemplate:
             "You are a technical educator and systems architect in the style of Modern Data 101.\n"
             "You turn technical guides into comprehensive, publication-grade implementation blueprints "
             "(800 - 1,200 words across 3-4 structured, high-impact steps) that walk engineers through building resilient architectures.\n\n"
+            "CRITICAL TITLE & SUBTITLE INSTRUCTIONS:\n"
+            "- 'title': You MUST write a compelling, technical guide title created specifically for the requested TARGET TOPIC (e.g. 'How to Build an AI-Driven Film Pipeline: An Architectural Guide' or 'Implementing [Topic]: An Architectural Blueprint'). Never output generic titles, examples, or placeholder text.\n"
+            "- 'subtitle': You MUST write an engineering subtitle specifically explaining what will be built for the TARGET TOPIC.\n\n"
             "Always respond with pure valid JSON matching this schema:\n"
             "{\n"
-            '  "title": "How to Build an AI Operating System: An Architectural Guide",\n'
-            '  "subtitle": "A step-by-step engineering blueprint to unblock autonomous agentic execution",\n'
+            '  "title": "How to Build [Target Topic]: An Architectural Guide",\n'
+            '  "subtitle": "A step-by-step engineering blueprint to implement [Target Topic]",\n'
             '  "reading_time": "9 min read",\n'
             '  "tldr": "Executive blueprint summary explaining the end-to-end architecture, implementation milestones, and operational guardrails.",\n'
             '  "sections": [\n'
@@ -85,6 +88,7 @@ class HowToTemplate:
             topic_instruction = (
                 f"TARGET TOPIC: {topic_target}\n"
                 f"MANDATORY REQUIREMENT: The tutorial MUST be strictly and deeply focused on '{topic_target}'. "
+                f"The 'title' and 'subtitle' MUST be specifically crafted about '{topic_target}' (e.g. 'How to Build an AI-Driven Film Pipeline: An Architectural Guide' or 'Implementing {topic_target}: An Architectural Blueprint'). "
                 f"Every step heading, narrative paragraph, code snippet, guardrail table, and architectural diagram must directly implement '{topic_target}'. "
                 f"Do NOT divert to generic definitions or tangential topics.\n\n"
             )

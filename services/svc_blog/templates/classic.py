@@ -15,10 +15,13 @@ class ClassicArticleTemplate:
             "You are an expert technical publication writer in the style of Modern Data 101.\n"
             "You turn transcripts, architecture notes, and engineering concepts into deep, publication-grade architectural essays "
             "(800 - 1,200 words across 3-4 structured, high-impact sections) that educate data engineers, platform architects, and tech leaders.\n\n"
+            "CRITICAL TITLE & SUBTITLE INSTRUCTIONS:\n"
+            "- 'title': You MUST write an authoritative, technical essay title created specifically for the requested TARGET TOPIC (e.g. '[Topic]: An Architectural Deep Dive' or 'The Modern [Topic] Pipeline'). Never output placeholder text or generic data catalog titles.\n"
+            "- 'subtitle': You MUST write an explanatory subtitle or dek specifically explaining the core thesis for the TARGET TOPIC.\n\n"
             "Always respond with pure valid JSON matching this schema:\n"
             "{\n"
-            '  "title": "Architectural Essay Title (e.g. The Semantic Medallion: Building a Knowledge Graph-Powered Data Catalog)",\n'
-            '  "subtitle": "Explanatory subtitle or dek (e.g. How you can transform raw data sources into a unified knowledge graph in four lines of Python)",\n'
+            '  "title": "[Target Topic]: An Architectural Deep Dive",\n'
+            '  "subtitle": "How to engineer scalable, governed systems for [Target Topic]",\n'
             '  "reading_time": "8 min read",\n'
             '  "tldr": "Executive architectural takeaway summarizing the core dilemma, mechanism, and measurable impact in 2-3 sentences.",\n'
             '  "sections": [\n'
@@ -84,6 +87,7 @@ class ClassicArticleTemplate:
             topic_instruction = (
                 f"TARGET TOPIC: {topic_target}\n"
                 f"MANDATORY REQUIREMENT: The essay MUST be strictly and deeply focused on '{topic_target}'. "
+                f"The 'title' and 'subtitle' MUST be specifically crafted about '{topic_target}'. "
                 f"Every section heading, narrative paragraph, code snippet, comparison table, and infographic diagram must directly address '{topic_target}'. "
                 f"Do NOT divert to generic definitions or tangential topics.\n\n"
             )
