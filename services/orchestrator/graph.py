@@ -51,8 +51,17 @@ def run_format(job_id: str, format_name: str) -> bool:
     if not transcript:
         transcript = (job.get("source_value") or "").strip()
 
+    source_kind = job.get("source_kind", "text")
+    source_val = (job.get("source_value") or "").strip()
+    topic = source_val if source_kind == "topic" else ""
+
+    job_options = dict(job.get("options", {}))
+    if topic:
+        job_options["topic"] = topic
+    job_options["source_kind"] = source_kind
+
     if format_name == "blog":
-        blog_template = job.get("options", {}).get("templates", {}).get("blog", "classic")
+        blog_template = job_options.get("templates", {}).get("blog", "classic")
         blog_url = f"http://127.0.0.1:{PORTS['svc_blog']}/render"
         try:
             with httpx.Client(timeout=60.0) as client:
@@ -62,7 +71,7 @@ def run_format(job_id: str, format_name: str) -> bool:
                         "job_id": job_id,
                         "transcript": transcript,
                         "template_id": blog_template,
-                        "options": job.get("options", {}),
+                        "options": job_options,
                     },
                 )
                 if resp.status_code == 200:
@@ -79,10 +88,10 @@ def run_format(job_id: str, format_name: str) -> bool:
             return False
 
     elif format_name == "carousel":
-        carousel_template = job.get("options", {}).get("templates", {}).get("carousel", "classic")
+        carousel_template = job_options.get("templates", {}).get("carousel", "classic")
         carousel_url = f"http://127.0.0.1:{PORTS['svc_carousel']}/render"
         try:
-            target_channels = job.get("options", {}).get("target_channels")
+            target_channels = job_options.get("target_channels")
             with httpx.Client(timeout=60.0) as client:
                 resp = client.post(
                     carousel_url,
@@ -91,7 +100,7 @@ def run_format(job_id: str, format_name: str) -> bool:
                         "transcript": transcript,
                         "template_id": carousel_template,
                         "target_channels": target_channels,
-                        "options": job.get("options", {}),
+                        "options": job_options,
                     },
                 )
                 if resp.status_code != 200:
@@ -106,7 +115,7 @@ def run_format(job_id: str, format_name: str) -> bool:
             items = list_content(job_id)
             carousel_item = next((it for it in items if it["format"] == "carousel"), None)
             if carousel_item:
-                opts = job.get("options", {})
+                opts = job_options
                 method = opts.get("image_method") or opts.get("images") or "code_rendered"
                 images_url = f"http://127.0.0.1:{PORTS['svc_images']}/render"
                 with httpx.Client(timeout=60.0) as client:
@@ -130,7 +139,7 @@ def run_format(job_id: str, format_name: str) -> bool:
             return False
 
     elif format_name == "video":
-        video_template = job.get("options", {}).get("templates", {}).get("video", "explainer")
+        video_template = job_options.get("templates", {}).get("video", "explainer")
         video_url = f"http://127.0.0.1:{PORTS['svc_video']}/render"
         try:
             with httpx.Client(timeout=120.0) as client:
@@ -140,7 +149,7 @@ def run_format(job_id: str, format_name: str) -> bool:
                         "job_id": job_id,
                         "transcript": transcript,
                         "template_id": video_template,
-                        "options": job.get("options", {}),
+                        "options": job_options,
                     },
                 )
                 if resp.status_code == 200:

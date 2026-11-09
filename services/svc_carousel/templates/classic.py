@@ -234,9 +234,27 @@ class ClassicCarouselTemplate:
             "Do not include markdown code block formatting around the JSON."
         )
         instructions = template_body or f"Create a 5-slide Modern Data 101 editorial carousel tailored for {channel.upper()}."
+
+        import re
+        topic_target = (opts.get("topic") or "").strip()
+        if not topic_target:
+            m_top = re.search(r"#\s*PRIMARY TARGET TOPIC:\s*([^\n]+)", transcript)
+            if m_top:
+                topic_target = m_top.group(1).strip()
+
+        topic_instruction = ""
+        if topic_target:
+            topic_instruction = (
+                f"TARGET TOPIC: {topic_target}\n"
+                f"MANDATORY REQUIREMENT: The entire 5-slide carousel MUST be strictly and directly focused on '{topic_target}'. "
+                f"Slide 1 must be a compelling hook for '{topic_target}', Slide 2 the core dilemma/friction of '{topic_target}', "
+                f"Slide 3 the technical mechanism, Slide 4 the architecture, and Slide 5 key takeaways/CTA for '{topic_target}'.\n\n"
+            )
+
         user = (
             f"{instructions}\n\n"
-            f"SOURCE MATERIAL / TOPIC:\n{transcript}\n\n"
+            f"{topic_instruction}"
+            f"SOURCE MATERIAL / RESEARCH CONTEXT:\n{transcript}\n\n"
             f"IMPORTANT: Deeply explore and design a compelling editorial carousel deck about this subject for {channel.upper()}. "
             f"Do NOT meta-comment on the source material or mention transcripts; directly produce the requested archetype slides on this topic."
         )

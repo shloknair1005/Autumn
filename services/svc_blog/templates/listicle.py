@@ -78,10 +78,28 @@ class ListicleTemplate:
             "Write an authoritative breakdown of core architectural pillars with an executive TL;DR, "
             "comparative tables, and actionable technical analysis."
         )
+
+        import re
+        topic_target = (opts.get("topic") or "").strip()
+        if not topic_target:
+            m_top = re.search(r"#\s*PRIMARY TARGET TOPIC:\s*([^\n]+)", transcript)
+            if m_top:
+                topic_target = m_top.group(1).strip()
+
+        topic_instruction = ""
+        if topic_target:
+            topic_instruction = (
+                f"TARGET TOPIC: {topic_target}\n"
+                f"MANDATORY REQUIREMENT: The essay MUST be strictly and deeply focused on '{topic_target}'. "
+                f"Every pillar, narrative analysis, quantitative metric, and comparative matrix must directly evaluate '{topic_target}'. "
+                f"Do NOT divert to generic definitions or tangential topics.\n\n"
+            )
+
         user = (
             f"{instructions}\n\n"
-            f"SOURCE MATERIAL / TOPIC:\n{transcript}\n\n"
-            f"IMPORTANT: Deeply explore and write comprehensively about the subject above. "
+            f"{topic_instruction}"
+            f"SOURCE MATERIAL / RESEARCH CONTEXT:\n{transcript}\n\n"
+            f"IMPORTANT: Deeply explore and write comprehensively about the target subject. "
             f"Do NOT meta-comment on the source material or mention transcripts; directly produce the requested architectural pillars essay on this topic."
         )
         return system, user

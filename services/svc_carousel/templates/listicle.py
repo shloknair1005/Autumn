@@ -36,9 +36,26 @@ class ListicleCarouselTemplate:
             "Do not include markdown code block formatting."
         )
         instructions = template_body or f"Create a 5-slide Modern Data 101 editorial listicle carousel for {channel.upper()}."
+
+        import re
+        topic_target = (opts.get("topic") or "").strip()
+        if not topic_target:
+            m_top = re.search(r"#\s*PRIMARY TARGET TOPIC:\s*([^\n]+)", transcript)
+            if m_top:
+                topic_target = m_top.group(1).strip()
+
+        topic_instruction = ""
+        if topic_target:
+            topic_instruction = (
+                f"TARGET TOPIC: {topic_target}\n"
+                f"MANDATORY REQUIREMENT: The entire 5-slide carousel MUST be strictly and directly focused on '{topic_target}'. "
+                f"Every slide, process step, and metric must directly analyze '{topic_target}'.\n\n"
+            )
+
         user = (
             f"{instructions}\n\n"
-            f"SOURCE MATERIAL / TOPIC:\n{transcript}\n\n"
+            f"{topic_instruction}"
+            f"SOURCE MATERIAL / RESEARCH CONTEXT:\n{transcript}\n\n"
             f"IMPORTANT: Deeply explore and design a compelling editorial carousel deck about this subject for {channel.upper()}."
         )
         return system, user

@@ -38,11 +38,23 @@ def ingest(req: IngestRequest):
             transcript = parse_media_video(val)
             sources = []
         elif kind == "topic":
-            res = search(val)
-            transcript = (res.get("text") or "").strip()
+            clean_topic = val.strip()
+            res = search(clean_topic)
+            snippets_text = (res.get("text") or "").strip()
             sources = res.get("sources", [])
-            if not transcript:
-                transcript = f"Topic overview and analysis: {val.strip()}"
+
+            transcript_parts = [
+                f"# PRIMARY TARGET TOPIC: {clean_topic}",
+                f"Topic Focus: Write an authoritative, technical, and comprehensive publication strictly and directly about '{clean_topic}'.",
+            ]
+            if snippets_text:
+                transcript_parts.append(f"## Verified Research & Technical Context\n{snippets_text}")
+            else:
+                transcript_parts.append(
+                    f"## Topic Overview & Architectural Analysis\n"
+                    f"Core principles, system dynamics, engineering trade-offs, and implementation strategies for {clean_topic}."
+                )
+            transcript = "\n\n".join(transcript_parts)
         else:
             transcript = parse_text(val)
             sources = []

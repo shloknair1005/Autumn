@@ -72,10 +72,28 @@ class HowToTemplate:
         instructions = template_body or (
             "Write a step-by-step architectural blueprint breaking down the implementation into progressive technical steps."
         )
+
+        import re
+        topic_target = (opts.get("topic") or "").strip()
+        if not topic_target:
+            m_top = re.search(r"#\s*PRIMARY TARGET TOPIC:\s*([^\n]+)", transcript)
+            if m_top:
+                topic_target = m_top.group(1).strip()
+
+        topic_instruction = ""
+        if topic_target:
+            topic_instruction = (
+                f"TARGET TOPIC: {topic_target}\n"
+                f"MANDATORY REQUIREMENT: The tutorial MUST be strictly and deeply focused on '{topic_target}'. "
+                f"Every step heading, narrative paragraph, code snippet, guardrail table, and architectural diagram must directly implement '{topic_target}'. "
+                f"Do NOT divert to generic definitions or tangential topics.\n\n"
+            )
+
         user = (
             f"{instructions}\n\n"
-            f"SOURCE MATERIAL / TOPIC:\n{transcript}\n\n"
-            f"IMPORTANT: Deeply explore and write comprehensively about the subject above. "
+            f"{topic_instruction}"
+            f"SOURCE MATERIAL / RESEARCH CONTEXT:\n{transcript}\n\n"
+            f"IMPORTANT: Deeply explore and write comprehensively about the target subject. "
             f"Do NOT meta-comment on the source material or mention transcripts; directly produce the requested tutorial on this topic."
         )
         return system, user
