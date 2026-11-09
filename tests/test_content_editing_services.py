@@ -267,3 +267,62 @@ This is deep technical content that must never be erased accidentally.
     updated_html = (job_dir / "blog.html").read_text(encoding="utf-8")
     assert "This is deep technical content that must never be erased accidentally." in updated_html
 
+
+def test_carousel_update_with_edited_html_persists_exact_html_without_overwriting(tmp_path):
+    job = create_job("carousel", "topic", "Exact HTML Persistence")
+    job_id = job["id"]
+    job_dir = DATA_DIR / "jobs" / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    root_json = job_dir / "carousel.json"
+    root_html = job_dir / "carousel.html"
+    initial_deck = {
+        "title": "Initial Deck",
+        "slides": [{"n": 1, "title": "Old Hook", "bullets": ["Old point"]}],
+    }
+    with open(root_json, "w", encoding="utf-8") as f:
+        json.dump(initial_deck, f)
+    root_html.write_text("<html><body><h2>Old Hook</h2><p>Old point</p></body></html>", encoding="utf-8")
+
+    ig_dir = job_dir / "carousel_instagram"
+    ig_dir.mkdir(parents=True, exist_ok=True)
+    with open(ig_dir / "carousel.json", "w", encoding="utf-8") as f:
+        json.dump(initial_deck, f)
+    (ig_dir / "carousel.html").write_text("<html><body><h2>Old Hook</h2><p>Old point</p></body></html>", encoding="utf-8")
+
+    create_content(job_id=job_id, format_type="carousel", template="classic", title="Initial Deck", files=[])
+
+    client = TestClient(carousel_app)
+
+    # User edited HTML in the iframe without re-rendering images
+    edited_html = "<!DOCTYPE html><html><body><h2>My Custom Edited Slide Headline</h2><p>My Custom Edited Line of Text</p></body></html>"
+    payload = {
+        "channel": "instagram",
+        "sync_all": False,
+        "html": edited_html,
+        "deck": {
+            "title": "My Custom Edited Title",
+            "slides": [{"n": 1, "headline": "My Custom Edited Slide Headline", "bullets": ["My Custom Edited Line of Text"]}]
+        }
+    }
+
+    resp = client.patch(f"/carousel/content/{job_id}", json=payload)
+    assert resp.status_code == 200
+
+    # Verify that the channel carousel.html contains the exact edited content
+    ig_html_content = (ig_dir / "carousel.html").read_text(encoding="utf-8")
+    assert "My Custom Edited Slide Headline" in ig_html_content
+    assert "My Custom Edited Line of Text" in ig_html_content
+
+    # Verify root carousel.html also contains the exact edited content
+    root_html_content = root_html.read_text(encoding="utf-8")
+    assert "My Custom Edited Slide Headline" in root_html_content
+    assert "My Custom Edited Line of Text" in root_html_content
+
+    # Verify json is also updated
+    with open(ig_dir / "carousel.json", "r", encoding="utf-8") as f:
+        saved_json = json.load(f)
+    assert saved_json["title"] == "My Custom Edited Title"
+    assert saved_json["slides"][0]["headline"] == "My Custom Edited Slide Headline"
+
+

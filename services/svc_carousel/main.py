@@ -28,6 +28,7 @@ class CarouselUpdateRequest(BaseModel):
     deck: Optional[Dict[str, Any]] = None
     title: Optional[str] = None
     slides: Optional[List[Dict[str, Any]]] = None
+    html: Optional[str] = None
 
 
 class TrimRequest(BaseModel):

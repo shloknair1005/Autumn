@@ -29,6 +29,7 @@ class CarouselUpdatePayload(BaseModel):
     deck: Optional[Dict[str, Any]] = None
     title: Optional[str] = None
     slides: Optional[list] = None
+    html: Optional[str] = None
 
 
 class TrimAIPayload(BaseModel):

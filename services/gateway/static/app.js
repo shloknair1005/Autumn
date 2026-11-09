@@ -292,7 +292,7 @@ document.addEventListener("DOMContentLoaded", () => {
                                     };
                                 }
                                 const filename = filePath.split(/[\\/]/).pop();
-                                const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}`;
+                                const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}&t=${Date.now()}`;
                                 channels[chKey].allFiles.push({ name: filename, path: filePath, url: viewUrl });
                                 if (filename === "carousel.html") {
                                     channels[chKey].htmlUrl = viewUrl;
@@ -346,10 +346,11 @@ document.addEventListener("DOMContentLoaded", () => {
                                             <span class="ratio-badge">${meta.ratio}</span>
                                             <span class="channel-spec-text">${meta.dims}</span>
                                         </div>
-                                        <div style="display: flex; gap: 8px; align-items: center;">
+                                        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                                             <button type="button" class="edit-content-btn btn-edit-carousel" data-job-id="${jobId}" data-channel="${k}">✏️ Edit Deck</button>
                                             ${ch.htmlUrl ? `<a href="${ch.htmlUrl}" target="_blank" class="download-channel-btn">Open Interactive Deck ↗</a>` : ''}
                                             ${ch.slides.length > 0 ? `<button type="button" class="download-channel-btn btn-download-deck" data-slides="${slideUrlsJson}">Download All Slides (${ch.slides.length} PNG) ↓</button>` : ''}
+                                            <button type="button" class="download-channel-btn btn-sync-carousel-images" data-job-id="${jobId}" data-channel="${k}" title="Re-render PNG slide images to match latest deck edits">⚡ Sync PNG Images</button>
                                         </div>
                                     </div>
 
@@ -396,7 +397,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
                         for (const filePath of item.files) {
                             const filename = filePath.split(/[\\/]/).pop();
-                            const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}`;
+                            const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}&t=${Date.now()}`;
                             if (filename.endsWith(".html")) {
                                 htmlUrl = viewUrl;
                             } else if (filename.endsWith(".md")) {
@@ -555,7 +556,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     if (item.files && item.files.length > 0) {
                         for (const filePath of item.files) {
                             const filename = filePath.split(/[\\/]/).pop();
-                            const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}`;
+                            const viewUrl = `/api/files/view?path=${encodeURIComponent(filePath)}&t=${Date.now()}`;
                             filesHtml += `<a href="${viewUrl}" target="_blank">Open ${escapeHtml(filename)}</a>`;
 
                             if (filename.endsWith(".md")) {
@@ -695,6 +696,37 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             } catch (err) {
                 console.error("Failed to download slides", err);
+            }
+            return;
+        }
+
+        // Sync / Re-render Carousel PNG Images
+        const syncImgBtn = e.target.closest(".btn-sync-carousel-images");
+        if (syncImgBtn) {
+            const jobId = syncImgBtn.getAttribute("data-job-id");
+            const channel = syncImgBtn.getAttribute("data-channel") || "instagram";
+            const prevText = syncImgBtn.innerText;
+            syncImgBtn.disabled = true;
+            syncImgBtn.innerText = "⏳ Rendering PNGs...";
+            try {
+                const res = await fetch(`/api/jobs/${jobId}/content/carousel`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ channel: channel, rerender_images: true })
+                });
+                if (res.ok) {
+                    alert("PNG slide images re-rendered and updated successfully!");
+                    if (window._currentViewingJobId) viewJobContent(window._currentViewingJobId);
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    alert(`Failed to sync PNG images: ${err.detail || "Server error"}`);
+                }
+            } catch (err) {
+                console.error("Sync images error", err);
+                alert("Failed to re-render PNG images.");
+            } finally {
+                syncImgBtn.disabled = false;
+                syncImgBtn.innerText = prevText;
             }
             return;
         }
@@ -1062,16 +1094,28 @@ document.addEventListener("DOMContentLoaded", () => {
                     // Prompt user about PNG re-rendering
                     const rerenderImages = await promptRerenderConfirmation();
 
+                    // Temporarily remove editor styles and contenteditable tags to capture clean HTML
+                    const editStyle = doc.getElementById("autumn-editable-style");
+                    if (editStyle) editStyle.remove();
+                    const editables = doc.querySelectorAll('[contenteditable="true"]');
+                    editables.forEach(el => el.removeAttribute("contenteditable"));
+
+                    const cleanHtml = "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
+
+                    // Re-enable editor attributes on iframe doc
+                    setupIframeEditable(iframe, "carousel", toolbar);
+
                     const title = (doc.querySelector("h1, h2")?.innerText || "Social Carousel Deck").trim();
                     const slides = [];
                     const slideCards = doc.querySelectorAll(".editorial-slide, [id^='slide-'], .slide-card, .deck-slide, section");
                     slideCards.forEach((sCard, sIdx) => {
                         const headline = (sCard.querySelector("h2, h3, .font-extrabold, .font-bold")?.innerText || "").trim();
-                        const bullets = Array.from(sCard.querySelectorAll("li, p, .text-stone-800, .text-xs")).map(el => el.innerText.trim()).filter(Boolean);
+                        const bullets = Array.from(sCard.querySelectorAll("li, p, .text-stone-800, .text-xs, span")).map(el => el.innerText.trim()).filter(Boolean);
                         slides.push({
                             n: sIdx + 1,
+                            title: headline || `Slide ${sIdx + 1}`,
                             headline: headline || `Slide ${sIdx + 1}`,
-                            bullets: bullets.slice(0, 6)
+                            bullets: bullets.slice(0, 8)
                         });
                     });
 
@@ -1079,6 +1123,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         channel: channel,
                         sync_all: syncAll,
                         rerender_images: rerenderImages,
+                        html: cleanHtml,
                         deck: { title, slides }
                     };
 
@@ -1092,7 +1137,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         const data = await res.json();
                         const msg = data.images_rerendered
                             ? "Carousel deck & PNG slide images updated and re-rendered successfully!"
-                            : "Carousel deck HTML updated successfully!";
+                            : "Carousel deck HTML updated successfully! (PNG previews not re-rendered — click '⚡ Sync PNG Images' if needed)";
                         alert(msg);
                         if (window._currentViewingJobId) viewJobContent(window._currentViewingJobId);
                     } else {

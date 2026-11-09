@@ -180,6 +180,12 @@ def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, A
     deck = payload.get("deck") or payload
     title = (deck.get("title") or "Social Carousel Deck").strip()
 
+    raw_html = payload.get("html")
+    if raw_html:
+        raw_html = re.sub(r'\s*contenteditable="true"', '', raw_html)
+        raw_html = re.sub(r'\s*contenteditable="false"', '', raw_html)
+        raw_html = re.sub(r'<style\s+id="autumn-editable-style"[^>]*>.*?</style>', '', raw_html, flags=re.DOTALL)
+
     # 2.5 Load base deck to safeguard against any blanked/omitted slide content
     base_deck: Dict[str, Any] = {}
     source_json = orig_json if orig_json.exists() else (root_json if root_json.exists() else None)
@@ -201,13 +207,38 @@ def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, A
         for idx, s in enumerate(incoming_slides):
             base_s = base_slides[idx] if idx < len(base_slides) else {}
             s_dict = dict(s)
-            s_headline = (s_dict.get("headline") or "").strip()
-            if not s_headline and base_s.get("headline"):
-                s_dict["headline"] = base_s["headline"]
+            s_title = (s_dict.get("title") or s_dict.get("headline") or "").strip()
+            if s_title:
+                s_dict["title"] = s_title
+                s_dict["headline"] = s_title
+            elif base_s.get("title") or base_s.get("headline"):
+                s_dict["title"] = base_s.get("title") or base_s.get("headline")
+                s_dict["headline"] = s_dict["title"]
+
             s_bullets = s_dict.get("bullets") or []
             if not s_bullets and base_s.get("bullets"):
                 s_dict["bullets"] = base_s["bullets"]
-            for field in ("visual_type", "type", "old_way", "new_way", "layers", "kicker", "subtitle", "takeaways", "cta_box"):
+
+            # If user provided bullets, update archetype-specific text fields as well
+            if s_bullets:
+                if "old_way" in base_s and isinstance(base_s["old_way"], dict):
+                    ow = dict(base_s["old_way"])
+                    ow["points"] = s_bullets[:3]
+                    s_dict["old_way"] = ow
+                if "new_way" in base_s and isinstance(base_s["new_way"], dict):
+                    nw = dict(base_s["new_way"])
+                    nw["points"] = s_bullets[3:6] if len(s_bullets) > 3 else s_bullets[:3]
+                    s_dict["new_way"] = nw
+                if "steps" in base_s and isinstance(base_s["steps"], list):
+                    updated_steps = []
+                    for stp_i, stp in enumerate(base_s["steps"]):
+                        stp_copy = dict(stp)
+                        if stp_i < len(s_bullets):
+                            stp_copy["desc"] = s_bullets[stp_i]
+                        updated_steps.append(stp_copy)
+                    s_dict["steps"] = updated_steps
+
+            for field in ("visual_type", "type", "old_way", "new_way", "layers", "kicker", "subtitle", "takeaways", "cta_box", "archetype", "streams", "metrics", "warning_box"):
                 if field not in s_dict and field in base_s:
                     s_dict[field] = base_s[field]
             merged_slides.append(s_dict)
@@ -235,16 +266,24 @@ def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, A
             with open(ch_json, "w", encoding="utf-8") as f:
                 json.dump(ch_deck, f, indent=2)
 
-            ch_html_content = generate_carousel_html(deck_data=ch_deck, channel=ch, brand=brand)
-            with open(ch_html, "w", encoding="utf-8") as f:
-                f.write(ch_html_content)
+            if raw_html and ch == channel:
+                with open(ch_html, "w", encoding="utf-8") as f:
+                    f.write(raw_html)
+            else:
+                ch_html_content = generate_carousel_html(deck_data=ch_deck, channel=ch, brand=brand)
+                with open(ch_html, "w", encoding="utf-8") as f:
+                    f.write(ch_html_content)
 
         # Update root files
         with open(root_json, "w", encoding="utf-8") as f:
             json.dump(deck, f, indent=2)
-        root_html_content = generate_carousel_html(deck_data=deck, channel=channel, brand=brand)
-        with open(root_html, "w", encoding="utf-8") as f:
-            f.write(root_html_content)
+        if raw_html:
+            with open(root_html, "w", encoding="utf-8") as f:
+                f.write(raw_html)
+        else:
+            root_html_content = generate_carousel_html(deck_data=deck, channel=channel, brand=brand)
+            with open(root_html, "w", encoding="utf-8") as f:
+                f.write(root_html_content)
     else:
         ch_dir = job_dir / f"carousel_{channel}"
         ch_dir.mkdir(parents=True, exist_ok=True)
@@ -256,15 +295,23 @@ def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, A
         with open(ch_json, "w", encoding="utf-8") as f:
             json.dump(ch_deck, f, indent=2)
 
-        ch_html_content = generate_carousel_html(deck_data=ch_deck, channel=channel, brand=brand)
-        with open(ch_html, "w", encoding="utf-8") as f:
-            f.write(ch_html_content)
+        if raw_html:
+            with open(ch_html, "w", encoding="utf-8") as f:
+                f.write(raw_html)
+        else:
+            ch_html_content = generate_carousel_html(deck_data=ch_deck, channel=channel, brand=brand)
+            with open(ch_html, "w", encoding="utf-8") as f:
+                f.write(ch_html_content)
 
         if channel in ("instagram", target_channels[0]):
             with open(root_json, "w", encoding="utf-8") as f:
                 json.dump(ch_deck, f, indent=2)
-            with open(root_html, "w", encoding="utf-8") as f:
-                f.write(ch_html_content)
+            if raw_html:
+                with open(root_html, "w", encoding="utf-8") as f:
+                    f.write(raw_html)
+            else:
+                with open(root_html, "w", encoding="utf-8") as f:
+                    f.write(ch_html_content)
 
     from shared.queries_content import update_content_title
     update_content_title(job_id=job_id, format_type="carousel", title=title)
