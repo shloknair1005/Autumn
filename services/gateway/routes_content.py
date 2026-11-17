@@ -42,6 +42,12 @@ class RerenderImagesPayload(BaseModel):
     channel: Optional[str] = None
 
 
+class ExportVideoPayload(BaseModel):
+    channel: Optional[str] = Field(default="instagram")
+    duration: Optional[float] = Field(default=6.0)
+    fps: Optional[int] = Field(default=30)
+
+
 @router.patch("/api/jobs/{job_id}/content/blog")
 async def api_update_blog_content(job_id: str, payload: BlogUpdatePayload):
     job = get_job(job_id)
@@ -147,3 +153,21 @@ async def api_rerender_carousel_images(job_id: str, payload: Optional[RerenderIm
         return resp.json()
     except httpx.RequestError as e:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"svc_images unreachable: {e}")
+
+
+@router.post("/api/jobs/{job_id}/content/carousel/export-video")
+async def api_export_carousel_video(job_id: str, payload: Optional[ExportVideoPayload] = None):
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    url = f"http://127.0.0.1:{PORTS['svc_carousel']}/carousel/export-video/{job_id}"
+    req_json = payload.model_dump(exclude_unset=True) if payload else {}
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(url, json=req_json)
+        if resp.status_code != 200:
+            raise HTTPException(status_code=resp.status_code, detail=resp.json().get("detail", "Video export failed"))
+        return resp.json()
+    except httpx.RequestError as e:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"svc_carousel unreachable: {e}")

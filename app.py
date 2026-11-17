@@ -121,7 +121,8 @@ def start() -> None:
 
     # 3. Launch each microservice
     print(f"\n[2/3] Starting {len(SERVICES)} microservices...")
-    python_exe = sys.executable
+    venv_python = ROOT_DIR / ".venv" / "Scripts" / "python.exe"
+    python_exe = str(venv_python) if venv_python.exists() else sys.executable
     pids = []
 
     for svc in SERVICES:

@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Tuple
 from shared import registry
-from services.svc_carousel.templates.classic import validate_and_normalize_deck
+from services.svc_carousel.templates.classic import HOOK_ENGINE_INSTRUCTION, validate_and_normalize_deck
 
 
 @registry.register("carousel_template", "listicle")
@@ -14,7 +14,8 @@ class ListicleCarouselTemplate:
 
         system = (
             "You are a technical growth editor. You turn ideas into a 5-slide Modern Data 101 editorial listicle carousel.\n"
-            f"TARGET CHANNEL: {channel.upper()}.\n"
+            f"TARGET CHANNEL: {channel.upper()}.\n\n"
+            f"{HOOK_ENGINE_INSTRUCTION}"
             "Slide 1 is the hook with 0 bullets and a 3-tier node circuit.\n"
             "Slide 2 is a Before vs After bottleneck contrast.\n"
             "Slide 3 is a step-by-step process architecture.\n"

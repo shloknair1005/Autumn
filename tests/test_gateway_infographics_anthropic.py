@@ -98,7 +98,12 @@ def test_gateway_anthropic_infographics_orchestrator_e2e(mock_generate):
         "tags": ["Engineering", "DevOps", "AI Review"]
     })
 
-    def mock_httpx_post(url, **kwargs):
+    import httpx
+    orig_post = httpx.Client.post
+
+    def mock_httpx_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
         if "/ingest" in str(url):
             return ingestion_client.post("/ingest", **kwargs)
         if "/render" in str(url) and ":8103" in str(url):
@@ -127,7 +132,7 @@ def test_gateway_anthropic_infographics_orchestrator_e2e(mock_generate):
     job_id = create_resp.json()["id"]
 
     # 2. Run orchestrator with real svc_blog and svc_images pipelines (under test clients)
-    with patch("httpx.Client.post", side_effect=mock_httpx_post):
+    with patch.object(httpx.Client, "post", mock_httpx_post):
         result = run_job(job_id)
         assert result["status"] == "complete"
 

@@ -10,6 +10,10 @@ from services.gateway.routes_stats import router as stats_router
 from services.gateway.routes_retry import router as retry_router
 from services.gateway.routes_settings import router as settings_router
 from services.gateway.routes_content import router as content_router
+from services.gateway.routes_presets import router as presets_router
+from services.gateway.routes_regenerate import router as regenerate_router
+from services.gateway.routes_templates import router as templates_router
+from services.gateway.routes_infographics import router as infographics_router
 
 app = FastAPI(title="gateway")
 
@@ -30,6 +34,10 @@ app.include_router(stats_router)
 app.include_router(retry_router)
 app.include_router(settings_router)
 app.include_router(content_router)
+app.include_router(presets_router)
+app.include_router(regenerate_router)
+app.include_router(templates_router)
+app.include_router(infographics_router)
 
 static_dir = Path(__file__).resolve().parent / "static"
 if static_dir.exists():

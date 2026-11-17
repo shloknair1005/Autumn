@@ -4,20 +4,21 @@ import json
 import shutil
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 import httpx
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from shared.config import DATA_DIR, PORTS
+from shared.focus_hashtags import parse_focus_hashtags
 from shared.queries_jobs import (
     create_job,
     delete_job,
     get_job,
     list_jobs,
 )
-from shared.queries_content import list_all_content, list_content, list_templates
+from shared.queries_content import list_all_content, list_content
 
 router = APIRouter(tags=["jobs"])
 UPLOADS_DIR = DATA_DIR / "uploads"
@@ -30,6 +31,8 @@ class CreateJobRequest(BaseModel):
     source_kind: str = Field(..., description="text | file | video | topic")
     source_value: str = Field(..., description="Input text, file path, or topic name")
     target_channels: Optional[List[str]] = Field(default=None, description="Optional target channels for carousels: instagram, linkedin, x, facebook")
+    preset_id: Optional[str] = Field(default=None, description="Optional preset ID used for configuration")
+    focus_hashtags: Optional[Union[List[str], str]] = Field(default=None, description="Optional hashtags indicating which aspects of the topic/document to emphasize")
     options: Optional[Dict[str, Any]] = None
 
 
@@ -58,20 +61,50 @@ async def api_create_job(payload: CreateJobRequest, background_tasks: Background
             detail=f"Unsupported source_kind: '{payload.source_kind}'",
         )
 
-    opts = payload.options or {
-        "formats": ["blog", "carousel", "video"],
-        "templates": {},
-        "image_method": "code_rendered",
-        "include_infographics": True,
-    }
+    opts = payload.options or {}
+
+    if payload.preset_id:
+        from shared.queries_presets import get_preset
+        preset = get_preset(payload.preset_id)
+        if preset:
+            if "formats" not in opts and preset.get("formats"):
+                opts["formats"] = preset["formats"]
+            if "templates" not in opts and preset.get("templates"):
+                opts["templates"] = preset["templates"]
+            if "target_channels" not in opts and preset.get("target_channels"):
+                opts["target_channels"] = preset["target_channels"]
+            if "image_method" not in opts and preset.get("image_method"):
+                opts["image_method"] = preset["image_method"]
+            if "include_infographics" not in opts and preset.get("include_infographics") is not None:
+                opts["include_infographics"] = preset["include_infographics"]
+            if "infographic_count" not in opts and preset.get("infographic_count"):
+                opts["infographic_count"] = preset["infographic_count"]
+            opts["preset_id"] = preset["id"]
+            opts["preset_name"] = preset["name"]
+
     if "formats" not in opts or not opts["formats"]:
         opts["formats"] = ["blog", "carousel", "video"]
+    if "templates" not in opts:
+        opts["templates"] = {}
+    if "image_method" not in opts:
+        opts["image_method"] = "code_rendered"
     if "include_infographics" not in opts:
         opts["include_infographics"] = True
+    if "infographic_count" not in opts:
+        opts["infographic_count"] = "auto"
+    if "one_pager_archetype" not in opts:
+        opts["one_pager_archetype"] = (payload.options or {}).get("one_pager_archetype") or getattr(payload, "one_pager_archetype", None) or "auto"
     if payload.target_channels:
         opts["target_channels"] = payload.target_channels
     elif "target_channels" not in opts:
         opts["target_channels"] = ["instagram", "linkedin"]
+
+    raw_hashtags = payload.focus_hashtags if payload.focus_hashtags is not None else opts.get("focus_hashtags")
+    parsed_hashtags = parse_focus_hashtags(raw_hashtags)
+    if parsed_hashtags:
+        opts["focus_hashtags"] = parsed_hashtags
+    else:
+        opts.pop("focus_hashtags", None)
 
     job = create_job(
         source_kind=payload.source_kind,
@@ -92,6 +125,10 @@ async def api_upload_job(
     carousel_template: Optional[str] = Form("classic"),
     target_channels: Optional[str] = Form(None),
     include_infographics: Optional[str] = Form("true"),
+    infographic_count: Optional[str] = Form("auto"),
+    one_pager_archetype: Optional[str] = Form("auto"),
+    preset_id: Optional[str] = Form(None),
+    focus_hashtags: Optional[str] = Form(None),
 ):
     """Upload audio, video, or transcript file and create a job."""
     job_id = uuid.uuid4().hex
@@ -155,7 +192,20 @@ async def api_upload_job(
         "target_channels": parsed_channels,
         "image_method": "code_rendered",
         "include_infographics": inc_infog,
+        "infographic_count": (infographic_count or "auto").strip(),
+        "one_pager_archetype": (one_pager_archetype or "auto").strip(),
     }
+
+    if preset_id:
+        from shared.queries_presets import get_preset
+        preset = get_preset(preset_id)
+        if preset:
+            opts["preset_id"] = preset["id"]
+            opts["preset_name"] = preset["name"]
+
+    parsed_hashtags = parse_focus_hashtags(focus_hashtags)
+    if parsed_hashtags:
+        opts["focus_hashtags"] = parsed_hashtags
 
     job = create_job(
         source_kind=source_kind,
@@ -198,12 +248,6 @@ def api_delete_job(job_id: str):
 
     delete_job(job_id)
     return {"ok": True}
-
-
-@router.get("/api/templates/{format_type}")
-def api_list_templates(format_type: str):
-    templates = list_templates(format_filter=format_type)
-    return {"templates": templates}
 
 
 @router.get("/api/content")

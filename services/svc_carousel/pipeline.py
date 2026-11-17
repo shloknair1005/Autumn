@@ -8,21 +8,58 @@ from typing import Any, Dict, List, Optional
 from shared.config import DATA_DIR
 from shared import registry
 from shared.llm import generate
-from shared.queries_content import create_content, get_template
+from shared.focus_hashtags import apply_focus_to_prompt, build_focus_prompt_block, parse_focus_hashtags
+from shared.reflection import reflect_and_refine
+from shared.queries_content import (
+    create_content,
+    format_effective_template_body,
+    get_template,
+    resolve_strategy_key,
+)
 from services.svc_carousel.html_generator import generate_carousel_html
 
 # Ensure all carousel templates are registered
 import services.svc_carousel.templates.classic  # noqa: F401
 import services.svc_carousel.templates.listicle  # noqa: F401
 import services.svc_carousel.templates.story  # noqa: F401
+import services.svc_carousel.templates.visual_infographic  # noqa: F401
+import services.svc_carousel.templates.one_pager  # noqa: F401
+import services.svc_carousel.templates.bold_editorial  # noqa: F401
 
 
 def _extract_json(text: str) -> Dict[str, Any]:
-    """Extract JSON object from LLM response string."""
+    """Extract JSON object from LLM response string with resilient syntax cleaning."""
     text_clean = text.strip()
-    match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text_clean, re.DOTALL)
+    match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text_clean, re.DOTALL)
     if match:
         text_clean = match.group(1).strip()
+    else:
+        s = text_clean.find("{")
+        e = text_clean.rfind("}")
+        if s != -1 and e != -1 and e > s:
+            text_clean = text_clean[s:e + 1].strip()
+
+    # 1. Direct parse attempt
+    try:
+        return json.loads(text_clean)
+    except Exception:
+        pass
+
+    # 2. Clean trailing commas before closing braces/brackets (e.g. [1, 2,] or {"a": 1,})
+    cleaned = re.sub(r",\s*([\}\]])", r"\1", text_clean)
+    try:
+        return json.loads(cleaned)
+    except Exception:
+        pass
+
+    # 3. Clean unescaped newlines in strings if any
+    try:
+        cleaned_no_newlines = re.sub(r'(?<!\\)\n', r'\\n', cleaned)
+        return json.loads(cleaned_no_newlines)
+    except Exception:
+        pass
+
+    # Final attempt with original text to raise standard error if still invalid
     return json.loads(text_clean)
 
 
@@ -60,8 +97,9 @@ def run_carousel_pipeline(
     if not template_row:
         raise ValueError(f"Unknown carousel template: '{template_id}'")
 
-    strategy = registry.create("carousel_template", template_id)
-    template_body = template_row.get("body", "")
+    strategy_key = resolve_strategy_key(registry.list_registered("carousel_template"), template_row, "classic")
+    strategy = registry.create("carousel_template", strategy_key)
+    template_body = format_effective_template_body(template_row)
 
     # Resolve target channels
     allowed_channels = ["instagram", "linkedin", "x", "facebook"]
@@ -86,12 +124,54 @@ def run_carousel_pipeline(
     primary_title = "Social Carousel Deck"
     total_slide_count = 0
     root_json = job_dir / "carousel.json"
+    reflection_summary = ""
 
     # Generate tailored deck per channel
+    focus_block = build_focus_prompt_block(
+        opts.get("focus_plan"),
+        "carousel",
+        parse_focus_hashtags(opts.get("focus_hashtags")),
+    )
     for idx, channel in enumerate(target_channels):
         channel_opts = {**opts, "channel": channel}
         system_prompt, user_prompt = strategy.build_prompt(transcript, channel_opts, template_body)
-        raw_response = generate(system_prompt, user_prompt)
+        user_prompt = apply_focus_to_prompt(user_prompt, channel_opts, "carousel")
+        if opts.get("is_regeneration"):
+            existing_deck: Optional[Dict[str, Any]] = (opts.get("existing_decks") or {}).get(channel)
+            if not existing_deck:
+                ch_json_file = job_dir / f"carousel_{channel}" / "carousel.json"
+                if ch_json_file.exists():
+                    try:
+                        existing_deck = json.loads(ch_json_file.read_text(encoding="utf-8"))
+                    except Exception:
+                        existing_deck = None
+                elif (job_dir / "carousel.json").exists():
+                    try:
+                        existing_deck = json.loads((job_dir / "carousel.json").read_text(encoding="utf-8"))
+                    except Exception:
+                        existing_deck = None
+
+            feedback = (opts.get("regeneration_feedback") or "").strip()
+            if existing_deck:
+                raw_response, ch_summary = reflect_and_refine(
+                    format_type="carousel",
+                    existing_data=existing_deck,
+                    system_schema_prompt=system_prompt,
+                    feedback=feedback,
+                    topic=opts.get("topic", ""),
+                    transcript=transcript,
+                    focus_block=focus_block,
+                )
+                if ch_summary and not reflection_summary:
+                    reflection_summary = ch_summary
+            else:
+                if feedback:
+                    user_prompt = f"{user_prompt}\n\nUSER REVISION COMMENT:\n{feedback}"
+                raw_response = generate(system_prompt, user_prompt)
+                if not reflection_summary:
+                    reflection_summary = f"Generated carousel applying feedback: {feedback[:140]}" if feedback else "Generated fresh carousel deck."
+        else:
+            raw_response = generate(system_prompt, user_prompt)
 
         try:
             deck = _extract_json(raw_response)
@@ -99,6 +179,8 @@ def run_carousel_pipeline(
             raise ValueError(f"Model output is not valid JSON for channel '{channel}': {e}")
 
         deck["channel"] = channel
+        if template_row.get("theme_config"):
+            deck["theme_config"] = template_row["theme_config"]
         errors = strategy.validate(deck)
         if errors:
             raise ValueError(f"Deck validation failed for channel '{channel}': {'; '.join(errors)}")
@@ -154,6 +236,7 @@ def run_carousel_pipeline(
         "files": files_to_record,
         "channels": target_channels,
         "slide_count": total_slide_count,
+        "reflection_summary": reflection_summary,
     }
 
 

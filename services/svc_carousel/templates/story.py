@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List, Tuple
 from shared import registry
-from services.svc_carousel.templates.classic import validate_and_normalize_deck
+from services.svc_carousel.templates.classic import HOOK_ENGINE_INSTRUCTION, validate_and_normalize_deck
 
 
 @registry.register("carousel_template", "story")
@@ -14,7 +14,8 @@ class StoryCarouselTemplate:
 
         system = (
             "You are a narrative tech editor. You turn case studies and ideas into a 5-slide Modern Data 101 editorial story carousel.\n"
-            f"TARGET CHANNEL: {channel.upper()}.\n"
+            f"TARGET CHANNEL: {channel.upper()}.\n\n"
+            f"{HOOK_ENGINE_INSTRUCTION}"
             "Slide 1 is the hook with a 3-tier arc circuit.\n"
             "Slide 2 is the before-and-after conflict.\n"
             "Slide 3 is the turning-point engine.\n"

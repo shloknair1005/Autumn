@@ -6,13 +6,20 @@ import logging
 import re
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 import httpx
 
 from shared.config import DATA_DIR, PORTS
 from shared import registry
 from shared.llm import generate
-from shared.queries_content import create_content, get_template
+from shared.focus_hashtags import apply_focus_to_prompt, build_focus_prompt_block, parse_focus_hashtags
+from shared.reflection import reflect_and_refine
+from shared.queries_content import (
+    create_content,
+    format_effective_template_body,
+    get_template,
+    resolve_strategy_key,
+)
 
 # Ensure all blog templates are registered
 import services.svc_blog.templates.classic  # noqa: F401
@@ -20,6 +27,178 @@ import services.svc_blog.templates.how_to  # noqa: F401
 import services.svc_blog.templates.listicle  # noqa: F401
 
 logger = logging.getLogger("svc_blog.pipeline")
+
+ARCHETYPE_CATEGORIES = {
+    "architecture": ["layered_architecture", "hub_and_spoke", "primitives_grid"],
+    "flowchart": ["flowchart", "pipeline", "flywheel_loop"],
+    "story": ["narrative_story", "evolution_roadmap", "anti_pattern_vs_solution"],
+    "decision": ["decision_matrix", "quadrant_matrix", "metrics_callout"],
+}
+
+CATEGORY_FOR_ARCHETYPE = {
+    # Architecture
+    "layered_architecture": "architecture",
+    "hub_and_spoke": "architecture",
+    "primitives_grid": "architecture",
+    # Flowchart
+    "flowchart": "flowchart",
+    "pipeline": "flowchart",
+    "flywheel_loop": "flowchart",
+    "process": "flowchart",
+    # Story
+    "narrative_story": "story",
+    "evolution_roadmap": "story",
+    "anti_pattern_vs_solution": "story",
+    "takeaway": "story",
+    # Decision
+    "decision_matrix": "decision",
+    "quadrant_matrix": "decision",
+    "metrics_callout": "decision",
+    "comparison": "decision",
+    "stats": "decision",
+}
+
+ALL_12_ARCHETYPES = [
+    "flowchart",
+    "narrative_story",
+    "layered_architecture",
+    "hub_and_spoke",
+    "primitives_grid",
+    "flywheel_loop",
+    "anti_pattern_vs_solution",
+    "decision_matrix",
+    "quadrant_matrix",
+    "metrics_callout",
+    "evolution_roadmap",
+    "pipeline",
+]
+
+ARCHETYPE_PAYLOAD_KEYS = [
+    "items", "layers", "anti_pattern", "solution", "nodes", "metrics",
+    "tiers", "pillars", "inputs", "hub", "outputs", "stages", "steps",
+    "decision_gate", "paths", "chapters", "milestones", "quote",
+    "quadrants", "x_axis", "y_axis", "center_label", "foundation_label",
+]
+
+
+def get_diverse_fallback_candidates(
+    topic: str,
+    template_id: str,
+    target_count: int,
+    existing_types: Set[str],
+    sections: Optional[List[Dict[str, Any]]] = None,
+) -> List[Dict[str, Any]]:
+    """Generate dynamic, topic-tailored fallback diagram specs ensuring multi-category diversity."""
+    from services.svc_images.standalone_synthesizer import synthesize_diagram_spec
+
+    sections = sections or []
+    clean_title = (topic or "Architecture Overview")[:50]
+    t_lower = (topic or "").lower()
+    headings_text = " ".join([str(s.get("heading", "")) for s in sections]).lower()
+    full_text = f"{t_lower} {headings_text}"
+
+    # Category candidate resolution based on topic / heading cues
+    # Architecture
+    if any(k in full_text for k in ["layer", "stack", "tier", "infrastructure", "foundation"]):
+        arch_archetype = "layered_architecture"
+    elif any(k in full_text for k in ["hub", "spoke", "bus", "integration", "central"]):
+        arch_archetype = "hub_and_spoke"
+    elif any(k in full_text for k in ["primitive", "grid", "core", "pillar", "building block"]):
+        arch_archetype = "primitives_grid"
+    else:
+        arch_archetype = "layered_architecture" if template_id != "listicle" else "primitives_grid"
+
+    # Flowchart
+    if template_id == "how_to":
+        flow_archetype = "flowchart" if "flowchart" in full_text else "pipeline"
+    elif any(k in full_text for k in ["decision", "branch", "condition", "routing"]):
+        flow_archetype = "flowchart"
+    elif any(k in full_text for k in ["flywheel", "continuous feedback", "compounding loop"]):
+        flow_archetype = "flywheel_loop"
+    elif "flowchart" in full_text:
+        flow_archetype = "flowchart"
+    elif any(k in full_text for k in ["pipeline", "stage"]):
+        flow_archetype = "pipeline"
+    else:
+        flow_archetype = "pipeline" if template_id in ("classic", "how_to") else "flowchart"
+
+    # Story
+    if any(k in full_text for k in ["story", "journey", "catalyst", "transformation", "narrative"]):
+        story_archetype = "narrative_story"
+    elif any(k in full_text for k in ["roadmap", "evolution", "history", "milestone", "future"]):
+        story_archetype = "evolution_roadmap"
+    else:
+        story_archetype = "anti_pattern_vs_solution"
+
+    # Decision
+    if any(k in full_text for k in ["metric", "roi", "impact", "kpi", "growth", "numbers"]):
+        decision_archetype = "metrics_callout"
+    elif any(k in full_text for k in ["quadrant", "spectrum", "autonomy", "complexity"]):
+        decision_archetype = "quadrant_matrix"
+    elif any(k in full_text for k in ["matrix", "vs", "versus", "compare", "tradeoff", "evaluation"]):
+        decision_archetype = "decision_matrix"
+    else:
+        decision_archetype = "metrics_callout" if template_id in ("classic", "listicle") else "decision_matrix"
+
+    category_map = {
+        "story": story_archetype,
+        "flowchart": flow_archetype,
+        "decision": decision_archetype,
+        "architecture": arch_archetype,
+    }
+
+    if template_id == "how_to":
+        cat_order = ["flowchart", "story", "decision", "architecture"]
+    elif template_id == "listicle":
+        cat_order = ["decision", "story", "flowchart", "architecture"]
+    else:
+        cat_order = ["story", "flowchart", "decision", "architecture"]
+
+    used_categories = {CATEGORY_FOR_ARCHETYPE.get(t, "") for t in existing_types if t in CATEGORY_FOR_ARCHETYPE}
+    chosen_archetypes: List[str] = []
+
+    # 1. Fill unused categories first
+    for cat in cat_order:
+        if cat not in used_categories:
+            chosen = category_map[cat]
+            if chosen not in existing_types and chosen not in chosen_archetypes:
+                chosen_archetypes.append(chosen)
+                used_categories.add(cat)
+                if len(chosen_archetypes) >= target_count:
+                    break
+
+    # 2. If more are needed, select remaining archetypes across all 12
+    if len(chosen_archetypes) < target_count:
+        for arch in ALL_12_ARCHETYPES:
+            if arch not in existing_types and arch not in chosen_archetypes:
+                chosen_archetypes.append(arch)
+                if len(chosen_archetypes) >= target_count:
+                    break
+
+    # 3. Synthesize dynamic specs using standalone_synthesizer
+    synthesized = []
+    sec0 = sections[0].get("heading", "Strategic Focus") if sections else "Key Insight"
+    sec1 = sections[1].get("heading", "Actionable Plan") if len(sections) > 1 else "Execution Approach"
+    sec2 = sections[-1].get("heading", "Future Outlook") if len(sections) > 2 else "Measurable Value"
+
+    for arch in chosen_archetypes:
+        spec = synthesize_diagram_spec(topic=clean_title, archetype=arch)
+        spec["type"] = arch
+        if arch == "pipeline":
+            spec["layers"] = [
+                {"name": f"Stage 1: {sec0[:24]}", "desc": f"Context ingestion and validation for {clean_title[:16]}", "status": "VERIFIED"},
+                {"name": f"Stage 2: {sec1[:24]}", "desc": "Execution logic and state management", "status": "GATE"},
+                {"name": f"Stage 3: {sec2[:24]}", "desc": "Production verification and guardrails", "status": "AUTO-MERGE"},
+            ]
+        elif arch == "metrics_callout":
+            spec["metrics"] = [
+                {"value": ">2x", "label": "Velocity", "desc": f"Accelerated throughput in {sec0[:20]}", "badge": "VELOCITY"},
+                {"value": "-40%", "label": "Incidents", "desc": f"Reduced failure modes in {sec1[:20]}", "badge": "SAFETY"},
+                {"value": "99.9%", "label": "Reliability", "desc": f"Measurable uptime and auditability in {sec2[:20]}", "badge": "UPTIME"},
+            ]
+        synthesized.append(spec)
+
+    return synthesized
 
 
 def _clean_json_leak(val: str) -> str:
@@ -677,11 +856,50 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
     if not template_row:
         raise ValueError(f"Unknown blog template: '{template_id}'")
 
-    strategy = registry.create("blog_template", template_id)
-    template_body = template_row.get("body", "")
+    strategy_key = resolve_strategy_key(registry.list_registered("blog_template"), template_row, "classic")
+    strategy = registry.create("blog_template", strategy_key)
+    template_body = format_effective_template_body(template_row)
 
     system_prompt, user_prompt = strategy.build_prompt(transcript, opts, template_body)
-    raw_response = generate(system_prompt, user_prompt)
+    user_prompt = apply_focus_to_prompt(user_prompt, opts, "blog")
+    focus_block = build_focus_prompt_block(
+        opts.get("focus_plan"),
+        "blog",
+        parse_focus_hashtags(opts.get("focus_hashtags")),
+    )
+    reflection_summary = ""
+    if opts.get("is_regeneration"):
+        job_dir = DATA_DIR / "jobs" / job_id
+        existing_draft: Optional[Dict[str, Any]] = opts.get("existing_draft")
+        if not existing_draft:
+            draft_file = job_dir / "blog.draft.json"
+            if draft_file.exists():
+                try:
+                    existing_draft = json.loads(draft_file.read_text(encoding="utf-8"))
+                except Exception:
+                    existing_draft = None
+            elif (job_dir / "blog.md").exists():
+                existing_draft = _parse_markdown_draft((job_dir / "blog.md").read_text(encoding="utf-8"))
+
+        feedback = (opts.get("regeneration_feedback") or "").strip()
+        if existing_draft:
+            raw_response, reflection_summary = reflect_and_refine(
+                format_type="blog",
+                existing_data=existing_draft,
+                system_schema_prompt=system_prompt,
+                feedback=feedback,
+                topic=opts.get("topic", ""),
+                transcript=transcript,
+                focus_block=focus_block,
+            )
+        else:
+            if feedback:
+                user_prompt = f"{user_prompt}\n\nUSER REVISION COMMENT:\n{feedback}"
+            raw_response = generate(system_prompt, user_prompt)
+            reflection_summary = f"Generated blog applying feedback: {feedback[:140]}" if feedback else "Generated fresh blog draft."
+    else:
+        raw_response = generate(system_prompt, user_prompt)
+
     draft = _extract_json(raw_response, opts=opts, transcript=transcript, template_id=template_id)
 
     title = draft.get("title", "Generated Blog Post")
@@ -693,85 +911,82 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
     infographic_files = []
 
     if include_infographics:
-        raw_infogs = draft.get("infographics") or []
+        raw_infogs = list(draft.get("infographics") or [])
 
-        # Guarantee at least 1 infographic: fallback synthesis if none returned by LLM
-        if not raw_infogs:
-            sec0 = sections[0].get("heading", "Strategic Focus") if sections else "Key Insight"
-            sec1 = sections[1].get("heading", "Actionable Plan") if len(sections) > 1 else "Execution Approach"
-            sec2 = sections[-1].get("heading", "Future Outlook") if len(sections) > 2 else "Measurable Value"
-            clean_title = title[:40] if title else "Architecture Overview"
+        info_count_opt = opts.get("infographic_count")
+        num_sections = len(sections)
+        if info_count_opt == "2":
+            target_count = 2
+        elif info_count_opt == "3":
+            target_count = 3
+        elif info_count_opt == "per_section":
+            target_count = min(num_sections, 5) if num_sections > 0 else 2
+        elif info_count_opt == "auto":
+            target_count = 3 if num_sections >= 5 else 2
+        else:
+            # Default / backward-compatible: at least 1 if none provided
+            target_count = max(1, len(raw_infogs)) if raw_infogs else 1
 
-            if template_id == "how_to":
-                raw_infogs = [{
-                    "type": "pipeline",
-                    "title": f"Implementation Pipeline: {clean_title}",
-                    "caption": "Continuous progressive validation stages",
-                    "section_target": 0,
-                    "layers": [
-                        {"name": f"Stage 1: {sec0[:24]}", "desc": "Context ingestion and schema check", "status": "VERIFIED"},
-                        {"name": f"Stage 2: {sec1[:24]}", "desc": "Execution logic and state management", "status": "GATE"},
-                        {"name": f"Stage 3: {sec2[:24]}", "desc": "Production verification and guardrails", "status": "AUTO-MERGE"},
-                    ],
-                }]
-            elif template_id == "listicle":
-                raw_infogs = [{
-                    "type": "metrics_callout",
-                    "title": f"Core Impact Metrics: {clean_title}",
-                    "caption": "Empirical engineering outcomes across architectural pillars",
-                    "section_target": 0,
-                    "metrics": [
-                        {"value": ">2x", "label": "Velocity", "desc": f"Accelerated throughput in {sec0[:20]}"},
-                        {"value": "-40%", "label": "Incidents", "desc": f"Reduced failure modes in {sec1[:20]}"},
-                        {"value": "99.9%", "label": "Reliability", "desc": f"Measurable uptime and auditability in {sec2[:20]}"},
-                    ],
-                }]
-            else:
-                raw_infogs = [{
-                    "type": "anti_pattern_vs_solution",
-                    "title": f"Architectural Paradigm: {clean_title}",
-                    "caption": "Contrasting legacy anti-patterns with modern unified architectures",
-                    "section_target": 0,
-                    "anti_pattern": {
-                        "title": "Legacy / Anti-Pattern",
-                        "points": [
-                            f"Fragmented silos: {sec0[:28]}",
-                            "Context decay & handoff friction",
-                            "Brittle point integrations",
-                        ],
-                    },
-                    "solution": {
-                        "title": "Unified Solution Loop",
-                        "points": [
-                            f"Governed layer: {sec1[:28]}",
-                            "Single execution context window",
-                            f"Continuous impact: {sec2[:28]}",
-                        ],
-                    },
-                }]
+        sec0 = sections[0].get("heading", "Strategic Focus") if sections else "Key Insight"
+        sec1 = sections[1].get("heading", "Actionable Plan") if len(sections) > 1 else "Execution Approach"
+        sec2 = sections[-1].get("heading", "Future Outlook") if len(sections) > 2 else "Measurable Value"
+        clean_title = title[:40] if title else "Architecture Overview"
+
+        # Collect existing types
+        existing_types = {ig.get("type") or ig.get("infog_type") for ig in raw_infogs if (ig.get("type") or ig.get("infog_type"))}
+
+        # Synthesize diverse, topic-aware fallback items until target_count is satisfied
+        if len(raw_infogs) < target_count:
+            needed = target_count - len(raw_infogs)
+            fallbacks = get_diverse_fallback_candidates(
+                topic=title,
+                template_id=template_id,
+                target_count=needed,
+                existing_types=existing_types,
+                sections=sections,
+            )
+            for cand in fallbacks:
+                raw_infogs.append(cand)
+                cand_type = cand.get("type") or cand.get("infog_type")
+                if cand_type:
+                    existing_types.add(cand_type)
+
+        # Padding if target_count exceeds available distinct fallback archetypes
+        while len(raw_infogs) < target_count:
+            arch = ALL_12_ARCHETYPES[len(raw_infogs) % len(ALL_12_ARCHETYPES)]
+            from services.svc_images.standalone_synthesizer import synthesize_diagram_spec
+            next_cand = synthesize_diagram_spec(topic=title, archetype=arch)
+            next_cand["type"] = arch
+            next_cand["title"] = f"{next_cand.get('title', 'System Diagram')} (Part {len(raw_infogs) + 1})"
+            raw_infogs.append(next_cand)
+
+        # Enforce section target distribution across distinct sections
+        if num_sections > 1 and len(raw_infogs) > 1:
+            targets = [ig.get("section_target") for ig in raw_infogs]
+            if len(set(targets)) < len(raw_infogs) or None in targets or any(t >= num_sections or t < 0 for t in targets if t is not None):
+                step = max(1.0, float(num_sections) / len(raw_infogs))
+                for i, ig in enumerate(raw_infogs):
+                    ig["section_target"] = min(int(i * step), num_sections - 1)
 
         images_url = f"http://127.0.0.1:{PORTS['svc_images']}/infographic"
         for idx, spec in enumerate(raw_infogs, start=1):
             try:
+                req_type = spec.get("type") or spec.get("infog_type") or "takeaway"
+                post_json = {
+                    "job_id": job_id,
+                    "index": idx,
+                    "type": req_type,
+                    "title": spec.get("title", f"Infographic {idx}"),
+                    "caption": spec.get("caption", ""),
+                    "template": template_id,
+                    "method": opts.get("image_method", "code_rendered"),
+                }
+                for k in ARCHETYPE_PAYLOAD_KEYS:
+                    if k in spec and spec[k] is not None:
+                        post_json[k] = spec[k]
+
                 with httpx.Client(timeout=15.0) as client:
-                    resp = client.post(
-                        images_url,
-                        json={
-                            "job_id": job_id,
-                            "index": idx,
-                            "type": spec.get("type", "takeaway"),
-                            "title": spec.get("title", f"Infographic {idx}"),
-                            "caption": spec.get("caption", ""),
-                            "items": spec.get("items", []),
-                            "layers": spec.get("layers"),
-                            "anti_pattern": spec.get("anti_pattern"),
-                            "solution": spec.get("solution"),
-                            "nodes": spec.get("nodes"),
-                            "metrics": spec.get("metrics"),
-                            "template": template_id,
-                            "method": opts.get("image_method", "code_rendered"),
-                        },
-                    )
+                    resp = client.post(images_url, json=post_json)
                     if resp.status_code == 200:
                         path_str = resp.json().get("infographic_path")
                         p = Path(path_str)
@@ -792,6 +1007,8 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
                 logger.warning(f"Infographic rendering request failed (service isolation active): {e}")
 
     draft["rendered_infographics"] = rendered_infographics
+    if template_row.get("theme_config"):
+        draft["theme_config"] = template_row["theme_config"]
     brand = get_brand_settings()
     rendered = strategy.render(draft, brand=brand)
 
@@ -819,6 +1036,7 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
         "title": title,
         "files": files,
         "infographics": rendered_infographics,
+        "reflection_summary": reflection_summary,
     }
 
 

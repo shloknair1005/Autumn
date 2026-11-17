@@ -1,12 +1,17 @@
 """Code-rendered slide image generator using Pillow supporting Modern Data 101 editorial archetypes."""
 
 import json
+import logging
+import os
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from PIL import Image, ImageDraw, ImageFont
 
 from shared.config import DATA_DIR
 from shared.db import connect
+
+logger = logging.getLogger("svc_images.render")
 
 # Channel Canvas Dimensions
 CHANNEL_DIMENSIONS: Dict[str, Tuple[int, int]] = {
@@ -80,6 +85,8 @@ THEMES = {
     "listicle": EDITORIAL_THEME,
     "story": EDITORIAL_THEME,
     "anthropic": ANTHROPIC_THEME,
+    "visual_infographic": ANTHROPIC_THEME,
+    "one_pager": EDITORIAL_THEME,
 }
 
 
@@ -592,9 +599,270 @@ def _draw_fallback(draw: ImageDraw.ImageDraw, W: int, H: int, slide: Dict[str, A
         y_pos += card_h + int(8 if is_landscape else 14)
 
 
+def _draw_diagram_card(draw: ImageDraw.ImageDraw, W: int, H: int, slide: Dict[str, Any], theme: Dict[str, Any], is_landscape: bool):
+    """Minimalist visual-first diagram card: diagram area + summary callout."""
+    pad_x = int(W * 0.065)
+    f_kicker = get_font(int(18 if is_landscape else 22), bold=True)
+    f_title = get_font(int(26 if is_landscape else 38), bold=True)
+    f_body = get_font(int(15 if is_landscape else 22), bold=False)
+    f_badge = get_font(int(13 if is_landscape else 18), bold=True)
+
+    y_pos = int(H * (0.13 if is_landscape else 0.11))
+    kicker = slide.get("kicker") or "SYSTEM ARCHITECTURE"
+    draw.text((pad_x, y_pos), kicker, fill=theme.get("accent_rose", (225, 29, 72)), font=f_kicker)
+    y_pos += int(26 if is_landscape else 36)
+
+    title = slide.get("title") or "Architectural Mechanism"
+    for t_line in wrap_text_px(title, f_title, max_width_px=W - (2 * pad_x))[:2]:
+        draw.text((pad_x, y_pos), t_line, fill=theme["title"], font=f_title)
+        y_pos += int(34 if is_landscape else 48)
+
+    y_pos += int(10 if is_landscape else 20)
+
+    # Hero diagram container
+    diag_h = int(120 if is_landscape else 460)
+    box = [(pad_x, y_pos), (W - pad_x, y_pos + diag_h)]
+    draw.rounded_rectangle(box, radius=14, fill=theme["card_bg"], outline=theme["card_border"], width=1)
+
+    diagram = slide.get("diagram") or {}
+    d_type = diagram.get("type", "step_flow")
+
+    if d_type == "comparison_boxes":
+        mid_x = (W // 2)
+        left_box = [(pad_x + 12, y_pos + 12), (mid_x - 8, y_pos + diag_h - 12)]
+        draw.rounded_rectangle(left_box, radius=10, fill=(254, 242, 242), outline=(254, 202, 202), width=1)
+        left = diagram.get("left") or {}
+        draw.text((pad_x + 24, y_pos + 22), left.get("label", "Old Way"), fill=(159, 18, 57), font=f_badge)
+        ly = y_pos + int(36 if is_landscape else 64)
+        for pt in left.get("points", [])[:3]:
+            for pl in wrap_text_px(f"• {pt}", f_body, (mid_x - pad_x) - 40)[:2]:
+                draw.text((pad_x + 24, ly), pl, fill=theme["text"], font=f_body)
+                ly += int(18 if is_landscape else 28)
+
+        right_box = [(mid_x + 8, y_pos + 12), (W - pad_x - 12, y_pos + diag_h - 12)]
+        draw.rounded_rectangle(right_box, radius=10, fill=(240, 253, 244), outline=(187, 247, 208), width=1)
+        right = diagram.get("right") or {}
+        draw.text((mid_x + 20, y_pos + 22), right.get("label", "AI-Native"), fill=(6, 95, 70), font=f_badge)
+        ry = y_pos + int(36 if is_landscape else 64)
+        for pt in right.get("points", [])[:3]:
+            for pl in wrap_text_px(f"✓ {pt}", f_body, (mid_x - pad_x) - 40)[:2]:
+                draw.text((mid_x + 20, ry), pl, fill=theme["text"], font=f_body)
+                ry += int(18 if is_landscape else 28)
+    else:
+        nodes = diagram.get("nodes") or [
+            {"step": "01", "label": "Ingest Intent", "sub": "Raw query"},
+            {"step": "02", "label": "Deterministic Filter", "sub": "Strip boilerplate"},
+            {"step": "03", "label": "Synthesize Output", "sub": "Precise execution"},
+        ]
+        count = min(len(nodes), 4) or 1
+        node_w = (W - (2 * pad_x) - 24 - ((count - 1) * 12)) // count
+        nx = pad_x + 12
+        for idx, node in enumerate(nodes[:count]):
+            nb = [(nx, y_pos + 16), (nx + node_w, y_pos + diag_h - 16)]
+            draw.rounded_rectangle(nb, radius=10, fill=(248, 250, 252), outline=theme["card_border"], width=1)
+            step_str = str(node.get("step", f"0{idx+1}"))
+            draw.text((nx + 12, y_pos + 26), step_str, fill=theme["accent_sky"], font=f_badge)
+            lbl = node.get("label", "")
+            draw.text((nx + 12, y_pos + int(48 if is_landscape else 72)), lbl, fill=theme["title"], font=f_badge)
+            sub = node.get("sub", "")
+            for sl in wrap_text_px(sub, f_body, node_w - 24)[:2]:
+                draw.text((nx + 12, y_pos + int(70 if is_landscape else 115)), sl, fill=theme.get("text_sub", theme.get("muted", (100, 116, 139))), font=f_body)
+            nx += node_w + 12
+
+    y_pos += diag_h + int(14 if is_landscape else 24)
+
+    summary = slide.get("summary") or (slide.get("bullets", [""])[0] if slide.get("bullets") else "")
+    if summary:
+        sum_h = int(45 if is_landscape else 100)
+        s_box = [(pad_x, y_pos), (W - pad_x, y_pos + sum_h)]
+        draw.rounded_rectangle(s_box, radius=10, fill=(255, 251, 235), outline=(254, 215, 170), width=1)
+        draw.rectangle([(pad_x, y_pos), (pad_x + 6, y_pos + sum_h)], fill=(217, 119, 6))
+        sy = y_pos + int(8 if is_landscape else 18)
+        for sl in wrap_text_px(summary, f_body, W - (2 * pad_x) - 30)[:2]:
+            draw.text((pad_x + 18, sy), sl, fill=(30, 41, 59), font=f_body)
+            sy += int(18 if is_landscape else 30)
+
+
+def _draw_one_pager_dual(draw: ImageDraw.ImageDraw, W: int, H: int, slide: Dict[str, Any], theme: Dict[str, Any], is_landscape: bool):
+    """Architectural One-Pager: Dual-Paradigm Loops (Pillow fallback)."""
+    pad_x = int(W * 0.05)
+    f_kicker = get_font(int(16 if is_landscape else 20), bold=True)
+    f_title = get_font(int(24 if is_landscape else 34), bold=True)
+    f_body = get_font(int(13 if is_landscape else 18), bold=False)
+    f_bold = get_font(int(14 if is_landscape else 20), bold=True)
+
+    y_pos = int(H * (0.12 if is_landscape else 0.10))
+    kicker = slide.get("kicker") or "PARADIGM SHIFT"
+    draw.text((pad_x, y_pos), kicker, fill=theme.get("accent_rose", (225, 29, 72)), font=f_kicker)
+    y_pos += int(22 if is_landscape else 30)
+
+    title = slide.get("title") or "From SDLC to ADLC"
+    for t_line in wrap_text_px(title, f_title, max_width_px=W - (2 * pad_x))[:2]:
+        draw.text((pad_x, y_pos), t_line, fill=theme["title"], font=f_title)
+        y_pos += int(30 if is_landscape else 42)
+
+    # Subtitle
+    sub = slide.get("subtitle") or "How autonomous agent loops replace sequential human handoffs."
+    for s_line in wrap_text_px(sub, f_body, max_width_px=W - (2 * pad_x))[:1]:
+        draw.text((pad_x, y_pos), s_line, fill=theme.get("text_sub", theme.get("muted", (100, 116, 139))), font=f_body)
+        y_pos += int(20 if is_landscape else 32)
+
+    y_pos += 8
+
+    # Top Dual Paradigm Container
+    dual_h = int(100 if is_landscape else 320)
+    mid_x = W // 2
+    draw.rounded_rectangle([(pad_x, y_pos), (mid_x - 8, y_pos + dual_h)], radius=12, fill=theme["card_bg"], outline=theme["card_border"], width=1)
+    draw.rounded_rectangle([(mid_x + 8, y_pos), (W - pad_x, y_pos + dual_h)], radius=12, fill=theme["card_bg"], outline=theme["accent_sky"], width=2)
+
+    left = slide.get("left_paradigm", {})
+    right = slide.get("right_paradigm", {})
+    draw.text((pad_x + 16, y_pos + 16), left.get("name", "Traditional SDLC"), fill=theme["title"], font=f_bold)
+    draw.text((mid_x + 24, y_pos + 16), right.get("name", "Agentic ADLC"), fill=theme["accent_sky"], font=f_bold)
+
+    y_pos += dual_h + int(10 if is_landscape else 18)
+
+    # 6 Breakdown cards grid
+    grid_h = int(120 if is_landscape else 340)
+    draw.rounded_rectangle([(pad_x, y_pos), (W - pad_x, y_pos + grid_h)], radius=12, fill=theme["card_bg"], outline=theme["card_border"], width=1)
+    cards = slide.get("breakdown_cards", [])[:6]
+    cy = y_pos + 12
+    for c in cards[:4]:
+        draw.text((pad_x + 16, cy), f"• {c.get('kicker', '')}: {c.get('title', '')}", fill=theme["title"], font=f_bold)
+        cy += int(22 if is_landscape else 38)
+        for cl in wrap_text_px(c.get("desc", ""), f_body, W - (2 * pad_x) - 40)[:1]:
+            draw.text((pad_x + 30, cy), cl, fill=theme.get("text_sub", theme.get("muted", (100, 116, 139))), font=f_body)
+            cy += int(18 if is_landscape else 30)
+
+    y_pos += grid_h + int(10 if is_landscape else 18)
+
+    # Bottom Takeaway
+    takeaway = slide.get("footer_takeaway") or "Replacing linear human handoffs with continuous autonomous verification."
+    t_h = int(40 if is_landscape else 80)
+    draw.rounded_rectangle([(pad_x, y_pos), (W - pad_x, y_pos + t_h)], radius=10, fill=(15, 23, 42))
+    draw.text((pad_x + 16, y_pos + int(8 if is_landscape else 16)), "RULE: " + takeaway[:80], fill=(255, 255, 255), font=f_bold)
+
+
+def _draw_one_pager_blueprint(draw: ImageDraw.ImageDraw, W: int, H: int, slide: Dict[str, Any], theme: Dict[str, Any], is_landscape: bool):
+    """Architectural One-Pager: Blueprint with Sticky Quote (Pillow fallback)."""
+    pad_x = int(W * 0.05)
+    f_kicker = get_font(int(16 if is_landscape else 20), bold=True)
+    f_title = get_font(int(24 if is_landscape else 34), bold=True)
+    f_body = get_font(int(13 if is_landscape else 18), bold=False)
+    f_bold = get_font(int(14 if is_landscape else 20), bold=True)
+
+    y_pos = int(H * (0.12 if is_landscape else 0.10))
+    kicker = slide.get("kicker") or "COGNITIVE ARCHITECTURE BLUEPRINT"
+    draw.text((pad_x, y_pos), kicker, fill=theme.get("accent_rose", (225, 29, 72)), font=f_kicker)
+    y_pos += int(22 if is_landscape else 30)
+
+    title = slide.get("title") or "Context is Working Memory"
+    for t_line in wrap_text_px(title, f_title, max_width_px=W - (2 * pad_x))[:2]:
+        draw.text((pad_x, y_pos), t_line, fill=theme["title"], font=f_title)
+        y_pos += int(30 if is_landscape else 42)
+
+    # Sticky Quote
+    quote_obj = slide.get("sticky_quote") or {}
+    q_text = quote_obj.get("quote", "Context is working memory, not a storage drive.")
+    q_h = int(60 if is_landscape else 160)
+    draw.rounded_rectangle([(pad_x, y_pos), (W - pad_x, y_pos + q_h)], radius=12, fill=(255, 251, 235), outline=(254, 215, 170), width=1)
+    draw.text((pad_x + 16, y_pos + 12), quote_obj.get("badge", "CORE THESIS"), fill=(180, 83, 9), font=f_bold)
+    qy = y_pos + int(24 if is_landscape else 42)
+    for ql in wrap_text_px(f'"{q_text}"', f_body, W - (2 * pad_x) - 32)[:3]:
+        draw.text((pad_x + 16, qy), ql, fill=(30, 41, 59), font=f_body)
+        qy += int(18 if is_landscape else 30)
+
+    y_pos += q_h + int(12 if is_landscape else 24)
+
+    # 2 Column contrast
+    col_h = int(120 if is_landscape else 400)
+    mid_x = W // 2
+    draw.rounded_rectangle([(pad_x, y_pos), (mid_x - 8, y_pos + col_h)], radius=12, fill=(254, 242, 242), outline=(254, 202, 202), width=1)
+    draw.rounded_rectangle([(mid_x + 8, y_pos), (W - pad_x, y_pos + col_h)], radius=12, fill=(240, 253, 244), outline=(187, 247, 208), width=1)
+
+    cols = slide.get("summary_columns") or {}
+    c_left = cols.get("left") or {}
+    c_right = cols.get("right") or {}
+    draw.text((pad_x + 16, y_pos + 16), c_left.get("title", "Storage Mindset"), fill=(159, 18, 57), font=f_bold)
+    draw.text((mid_x + 24, y_pos + 16), c_right.get("title", "Working Memory"), fill=(6, 95, 70), font=f_bold)
+
+    y_pos += col_h + int(10 if is_landscape else 18)
+
+    # Takeaway
+    takeaway = slide.get("footer_takeaway") or "Optimize for token density, not window capacity."
+    draw.rounded_rectangle([(pad_x, y_pos), (W - pad_x, y_pos + int(40 if is_landscape else 80))], radius=10, fill=(15, 23, 42))
+    draw.text((pad_x + 16, y_pos + int(8 if is_landscape else 16)), "TAKEAWAY: " + takeaway[:80], fill=(255, 255, 255), font=f_bold)
+
+
 # ==============================================================================
 # Public Rendering API
 # ==============================================================================
+
+def find_headless_browser() -> Optional[str]:
+    """Find installed Chrome or Edge executable on the host."""
+    candidates = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ]
+    for c in candidates:
+        if os.path.exists(c):
+            return c
+    return None
+
+
+def render_slide_image_with_browser(
+    slide: Dict[str, Any],
+    slide_index: int,
+    total_slides: int,
+    channel: str,
+    brand: Dict[str, str],
+    output_path: Path,
+    browser_exe: str,
+) -> bool:
+    """Render a pixel-perfect slide PNG using headless Chrome/Edge DOM capture."""
+    try:
+        from services.svc_carousel.html_generator import generate_single_slide_html, get_channel_specs
+        html_content = generate_single_slide_html(
+            slide=slide,
+            slide_index=slide_index,
+            total_slides=total_slides,
+            channel=channel,
+            brand=brand,
+        )
+        specs = get_channel_specs(channel)
+        dims = specs["pixels"].split("x")
+        w_px, h_px = int(dims[0]), int(dims[1])
+
+        temp_html = output_path.parent / f"_temp_slide_{slide_index}_{os.getpid()}.html"
+        with open(temp_html, "w", encoding="utf-8") as f:
+            f.write(html_content)
+
+        abs_html = f"file:///{str(temp_html.resolve()).replace(os.sep, '/')}"
+        abs_out = str(output_path.resolve())
+
+        cmd = [
+            browser_exe,
+            "--headless=new",
+            "--disable-gpu",
+            "--no-sandbox",
+            f"--window-size={w_px},{h_px}",
+            "--hide-scrollbars",
+            f"--screenshot={abs_out}",
+            abs_html,
+        ]
+        res = subprocess.run(cmd, capture_output=True, timeout=15)
+        if temp_html.exists():
+            try:
+                temp_html.unlink()
+            except OSError:
+                pass
+        return res.returncode == 0 and output_path.exists() and output_path.stat().st_size > 1000
+    except Exception as e:
+        logger.warning(f"Headless browser slide render failed for slide {slide_index}: {e}")
+        return False
+
 
 def render_slide_image(
     slide: Dict[str, Any],
@@ -611,7 +879,25 @@ def render_slide_image(
     width, height = dims
     is_landscape = (width > height)
 
-    theme = EDITORIAL_THEME
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. Attempt pixel-perfect headless browser capture if browser is available
+    browser_exe = find_headless_browser()
+    if browser_exe:
+        success = render_slide_image_with_browser(
+            slide=slide,
+            slide_index=slide_index,
+            total_slides=total_slides,
+            channel=ch,
+            brand=brand,
+            output_path=output_path,
+            browser_exe=browser_exe,
+        )
+        if success:
+            return output_path
+
+    # 2. Pillow Fallback (with hardened bounds and safe padding)
+    theme = THEMES.get(template, EDITORIAL_THEME)
     img = Image.new("RGB", (width, height), color=theme["bg"])
     draw = ImageDraw.Draw(img)
 
@@ -625,20 +911,25 @@ def render_slide_image(
     archetype = slide.get("archetype")
     is_last = (slide_index == total_slides)
 
-    if archetype == "hook_circuit" or (slide_index == 1 and not slide.get("bullets")):
+    if archetype in ("one_pager_dual", "dual_paradigm"):
+        _draw_one_pager_dual(draw, width, height, slide, theme, is_landscape)
+    elif archetype in ("one_pager_blueprint", "system_topology", "stack_architecture", "decision_matrix", "anti_pattern_playbook"):
+        _draw_one_pager_blueprint(draw, width, height, slide, theme, is_landscape)
+    elif archetype == "diagram_card":
+        _draw_diagram_card(draw, width, height, slide, theme, is_landscape)
+    elif archetype == "hook_circuit" or (slide_index == 1 and not slide.get("bullets")):
         _draw_hook_circuit(draw, width, height, slide, theme, is_landscape)
-    elif archetype == "comparison" or slide_index == 2:
+    elif archetype == "comparison" or (not archetype and slide_index == 2):
         _draw_comparison(draw, width, height, slide, theme, is_landscape)
-    elif archetype == "pipeline_steps" or slide_index == 3:
+    elif archetype == "pipeline_steps" or (not archetype and slide_index == 3):
         _draw_pipeline_steps(draw, width, height, slide, theme, is_landscape)
-    elif archetype == "multiplier_streams" or slide_index == 4:
+    elif archetype == "multiplier_streams" or (not archetype and slide_index == 4):
         _draw_multiplier_streams(draw, width, height, slide, theme, is_landscape)
-    elif archetype == "metric_grid_cta" or is_last:
+    elif archetype == "metric_grid_cta" or (not archetype and is_last):
         _draw_metric_grid_cta(draw, width, height, slide, theme, brand_handle, is_landscape)
     else:
         _draw_fallback(draw, width, height, slide, theme, is_landscape)
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(str(output_path), "PNG")
     return output_path
 

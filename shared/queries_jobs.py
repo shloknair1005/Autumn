@@ -133,6 +133,7 @@ def delete_job(job_id: str, conn: Optional[sqlite3.Connection] = None) -> bool:
         if not cur.fetchone():
             return False
 
+        conn.execute("DELETE FROM regeneration_events WHERE job_id = ?;", (job_id,))
         conn.execute("DELETE FROM job_logs WHERE job_id = ?;", (job_id,))
         conn.execute("DELETE FROM jobs WHERE id = ?;", (job_id,))
         conn.commit()
@@ -177,6 +178,28 @@ def update_job_status(
         conn.execute(
             "UPDATE jobs SET status = ?, error = ? WHERE id = ?;",
             (status, error, job_id),
+        )
+        conn.commit()
+    finally:
+        if should_close:
+            conn.close()
+
+
+def update_job_options(
+    job_id: str,
+    options: Dict[str, Any],
+    conn: Optional[sqlite3.Connection] = None,
+) -> None:
+    """Update the serialized options JSON on a job row."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    try:
+        conn.execute(
+            "UPDATE jobs SET options = ? WHERE id = ?;",
+            (json.dumps(options or {}), job_id),
         )
         conn.commit()
     finally:
@@ -236,6 +259,103 @@ def update_format_status(
             (json.dumps(fmt_status), job_id),
         )
         conn.commit()
+    finally:
+        if should_close:
+            conn.close()
+
+
+def create_regeneration_event(
+    job_id: str,
+    formats: List[str],
+    feedback: str = "",
+    reflection_notes: Optional[Dict[str, str]] = None,
+    event_id: Optional[str] = None,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Dict[str, Any]:
+    """Record a selective content refinement / reflection run for a job."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    eid = event_id or f"regen_{uuid.uuid4().hex[:12]}"
+    now = _utc_now_iso()
+    formats_json = json.dumps(formats)
+    notes_json = json.dumps(reflection_notes or {})
+
+    try:
+        conn.execute(
+            """
+            INSERT INTO regeneration_events (id, job_id, formats, feedback, reflection_notes, created_at)
+            VALUES (?, ?, ?, ?, ?, ?);
+            """,
+            (eid, job_id, formats_json, feedback or "", notes_json, now),
+        )
+        conn.commit()
+    finally:
+        if should_close:
+            conn.close()
+
+    return {
+        "id": eid,
+        "job_id": job_id,
+        "formats": formats,
+        "feedback": feedback or "",
+        "reflection_notes": reflection_notes or {},
+        "created_at": now,
+    }
+
+
+def update_regeneration_event_notes(
+    event_id: str,
+    reflection_notes: Dict[str, str],
+    conn: Optional[sqlite3.Connection] = None,
+) -> None:
+    """Update reflection summary notes for a regeneration event."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    try:
+        conn.execute(
+            "UPDATE regeneration_events SET reflection_notes = ? WHERE id = ?;",
+            (json.dumps(reflection_notes or {}), event_id),
+        )
+        conn.commit()
+    finally:
+        if should_close:
+            conn.close()
+
+
+def list_regeneration_events(
+    job_id: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> List[Dict[str, Any]]:
+    """List all regeneration events for a job, newest first."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    try:
+        cur = conn.execute(
+            "SELECT * FROM regeneration_events WHERE job_id = ? ORDER BY created_at DESC;",
+            (job_id,),
+        )
+        events = []
+        for r in cur.fetchall():
+            ev = dict(r)
+            try:
+                ev["formats"] = json.loads(ev.get("formats", "[]"))
+            except Exception:
+                ev["formats"] = []
+            try:
+                ev["reflection_notes"] = json.loads(ev.get("reflection_notes", "{}"))
+            except Exception:
+                ev["reflection_notes"] = {}
+            events.append(ev)
+        return events
     finally:
         if should_close:
             conn.close()

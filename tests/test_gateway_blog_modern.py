@@ -90,10 +90,15 @@ def test_gateway_blog_job_orchestrator_e2e(mock_generate):
     })
 
     # Mock infographic call
+    import httpx
     fake_png = DATA_DIR / "dummy_fig.png"
     fake_png.write_bytes(b"dummy image data")
 
-    def mock_httpx_post(url, **kwargs):
+    orig_post = httpx.Client.post
+
+    def mock_httpx_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
         if "/ingest" in str(url):
             return ingestion_client.post("/ingest", **kwargs)
         if "/render" in str(url) and ":8103" in str(url):
@@ -126,7 +131,7 @@ def test_gateway_blog_job_orchestrator_e2e(mock_generate):
     job_id = create_resp.json()["id"]
 
     # 2. Run orchestrator with mocked transport
-    with patch("httpx.Client.post", side_effect=mock_httpx_post):
+    with patch.object(httpx.Client, "post", mock_httpx_post):
         result = run_job(job_id)
         assert result["status"] == "complete"
 

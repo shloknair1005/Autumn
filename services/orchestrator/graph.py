@@ -1,10 +1,12 @@
 """LangGraph workflow for orchestrating content generation jobs."""
 
+import json
+import shutil
 from pathlib import Path
-from typing import Any, Dict, List, TypedDict
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 import httpx
 from langgraph.graph import END, StateGraph
-from shared.config import PORTS
+from shared.config import DATA_DIR, PORTS
 from shared.db import connect
 from shared.queries_content import list_content
 from shared.queries_jobs import (
@@ -12,6 +14,7 @@ from shared.queries_jobs import (
     get_job,
     update_format_status,
     update_job_status,
+    update_regeneration_event_notes,
 )
 
 
@@ -39,13 +42,169 @@ def delete_format_content(job_id: str, format_name: str) -> None:
                 conn.commit()
 
 
-def run_format(job_id: str, format_name: str) -> bool:
-    """Execute generation for a single format, returning True on success, False on error."""
+def _collect_format_files(job_id: str, format_name: str, items: List[Dict[str, Any]]) -> List[Path]:
+    """Collect known files on disk belonging to a format so they can be snapshotted safely."""
+    job_dir = DATA_DIR / "jobs" / job_id
+    paths: List[Path] = []
+    seen = set()
+
+    def _add(p: Path) -> None:
+        rp = str(p.resolve())
+        if rp not in seen and p.exists() and p.is_file():
+            seen.add(rp)
+            paths.append(p)
+
+    for item in items:
+        if item.get("format") == format_name:
+            for f in item.get("files", []):
+                _add(Path(f))
+
+    if job_dir.exists():
+        if format_name == "blog":
+            for name in ["blog.md", "blog.html", "blog.draft.json"]:
+                _add(job_dir / name)
+            for p in job_dir.glob("infographic_*.png"):
+                _add(p)
+        elif format_name == "carousel":
+            for name in ["carousel.json", "carousel.html"]:
+                _add(job_dir / name)
+            for ch_dir in job_dir.glob("carousel_*"):
+                if ch_dir.is_dir():
+                    for p in ch_dir.iterdir():
+                        _add(p)
+        elif format_name == "video":
+            for name in ["video.mp4", "video.script.json"]:
+                _add(job_dir / name)
+            for p in job_dir.glob("scene_*.*"):
+                _add(p)
+
+    return paths
+
+
+def _snapshot_format_artifacts(job_id: str, format_name: str) -> Dict[str, Any]:
+    """Snapshot existing content_items IDs, disk files, and structured draft JSON before refinement."""
+    job_dir = DATA_DIR / "jobs" / job_id
+    items = [it for it in list_content(job_id) if it.get("format") == format_name]
+    old_item_ids = [it["id"] for it in items]
+
+    bak_dir = job_dir / f"_regen_bak_{format_name}"
+    if bak_dir.exists():
+        shutil.rmtree(bak_dir, ignore_errors=True)
+    bak_dir.mkdir(parents=True, exist_ok=True)
+
+    backed_up_files: List[Tuple[Path, Path]] = []
+    for idx, src in enumerate(_collect_format_files(job_id, format_name, items)):
+        try:
+            rel = src.relative_to(job_dir)
+            dest = bak_dir / rel
+        except Exception:
+            dest = bak_dir / f"{idx}_{src.name}"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        backed_up_files.append((src, dest))
+
+    existing_data: Dict[str, Any] = {}
+    if format_name == "blog":
+        draft_path = job_dir / "blog.draft.json"
+        if draft_path.exists():
+            try:
+                existing_data["existing_draft"] = json.loads(draft_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+    elif format_name == "carousel":
+        decks: Dict[str, Any] = {}
+        for ch_dir in job_dir.glob("carousel_*"):
+            if ch_dir.is_dir():
+                ch_name = ch_dir.name.replace("carousel_", "", 1)
+                cj = ch_dir / "carousel.json"
+                if cj.exists():
+                    try:
+                        decks[ch_name] = json.loads(cj.read_text(encoding="utf-8"))
+                    except Exception:
+                        pass
+        if decks:
+            existing_data["existing_decks"] = decks
+    elif format_name == "video":
+        script_path = job_dir / "video.script.json"
+        if script_path.exists():
+            try:
+                existing_data["existing_script"] = json.loads(script_path.read_text(encoding="utf-8"))
+            except Exception:
+                pass
+
+    return {
+        "old_item_ids": old_item_ids,
+        "backed_up_files": backed_up_files,
+        "bak_dir": bak_dir,
+        "existing_data": existing_data,
+    }
+
+
+def _commit_format_snapshot(job_id: str, format_name: str, snapshot: Dict[str, Any]) -> None:
+    """Remove superseded content_items rows, orphaned files, and temporary backup folder."""
+    old_ids = snapshot.get("old_item_ids") or []
+    if old_ids:
+        with connect() as conn:
+            for cid in old_ids:
+                conn.execute("DELETE FROM content_items WHERE id = ?;", (cid,))
+            conn.commit()
+
+    # Remove stale files that existed before regeneration and are no longer referenced
+    current_items = [it for it in list_content(job_id) if it.get("format") == format_name]
+    active_paths = set()
+    for it in current_items:
+        for f in it.get("files", []):
+            active_paths.add(str(Path(f).resolve()))
+
+    # Keep auxiliary JSON files
+    job_dir = DATA_DIR / "jobs" / job_id
+    for aux in ["blog.draft.json", "video.script.json", "carousel.json", "carousel.html"]:
+        active_paths.add(str((job_dir / aux).resolve()))
+
+    for orig_path, _ in snapshot.get("backed_up_files", []):
+        try:
+            rp = str(orig_path.resolve())
+            if rp not in active_paths and orig_path.exists() and orig_path.is_file():
+                # Keep per-channel carousel.json/html and slide images written in same dir if active
+                if format_name == "carousel" and orig_path.name in ("carousel.json", "carousel.html"):
+                    continue
+                orig_path.unlink()
+        except Exception:
+            pass
+
+    bak_dir = snapshot.get("bak_dir")
+    if bak_dir and Path(bak_dir).exists():
+        shutil.rmtree(bak_dir, ignore_errors=True)
+
+
+def _rollback_format_snapshot(snapshot: Dict[str, Any]) -> None:
+    """Restore backed-up files on failure so the user's previous working output stays intact."""
+    for orig_path, bak_path in snapshot.get("backed_up_files", []):
+        try:
+            if bak_path.exists():
+                orig_path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(bak_path, orig_path)
+        except Exception:
+            pass
+
+    bak_dir = snapshot.get("bak_dir")
+    if bak_dir and Path(bak_dir).exists():
+        shutil.rmtree(bak_dir, ignore_errors=True)
+
+
+def run_format_with_details(
+    job_id: str,
+    format_name: str,
+    extra_options: Optional[Dict[str, Any]] = None,
+    preserve_existing: bool = False,
+) -> Dict[str, Any]:
+    """Execute generation or refinement for a single format, returning ok status and reflection_summary."""
     job = get_job(job_id)
     if not job:
-        return False
+        return {"ok": False, "reflection_summary": ""}
 
-    delete_format_content(job_id, format_name)
+    if not preserve_existing:
+        delete_format_content(job_id, format_name)
 
     transcript = (job.get("transcript") or "").strip()
     if not transcript:
@@ -56,15 +215,19 @@ def run_format(job_id: str, format_name: str) -> bool:
     topic = source_val if source_kind == "topic" else ""
 
     job_options = dict(job.get("options", {}))
+    if extra_options:
+        job_options.update(extra_options)
     if topic:
         job_options["topic"] = topic
     job_options["source_kind"] = source_kind
+
+    req_timeout = 180.0 if job_options.get("is_regeneration") else 60.0
 
     if format_name == "blog":
         blog_template = job_options.get("templates", {}).get("blog", "classic")
         blog_url = f"http://127.0.0.1:{PORTS['svc_blog']}/render"
         try:
-            with httpx.Client(timeout=60.0) as client:
+            with httpx.Client(timeout=req_timeout) as client:
                 resp = client.post(
                     blog_url,
                     json={
@@ -75,24 +238,26 @@ def run_format(job_id: str, format_name: str) -> bool:
                     },
                 )
                 if resp.status_code == 200:
+                    resp_data = resp.json() if hasattr(resp, "json") else {}
+                    summary = resp_data.get("reflection_summary", "") if isinstance(resp_data, dict) else ""
                     update_format_status(job_id, "blog", "complete")
-                    add_log(job_id, "Blog format generated successfully")
-                    return True
+                    add_log(job_id, "Blog format refined successfully" if job_options.get("is_regeneration") else "Blog format generated successfully")
+                    return {"ok": True, "reflection_summary": summary}
                 else:
                     update_format_status(job_id, "blog", "error")
                     add_log(job_id, f"Blog generation error: {resp.text}")
-                    return False
+                    return {"ok": False, "reflection_summary": ""}
         except Exception as e:
             update_format_status(job_id, "blog", "error")
             add_log(job_id, f"Blog generation service error: {str(e)}")
-            return False
+            return {"ok": False, "reflection_summary": ""}
 
     elif format_name == "carousel":
         carousel_template = job_options.get("templates", {}).get("carousel", "classic")
         carousel_url = f"http://127.0.0.1:{PORTS['svc_carousel']}/render"
         try:
             target_channels = job_options.get("target_channels")
-            with httpx.Client(timeout=60.0) as client:
+            with httpx.Client(timeout=req_timeout) as client:
                 resp = client.post(
                     carousel_url,
                     json={
@@ -106,20 +271,28 @@ def run_format(job_id: str, format_name: str) -> bool:
                 if resp.status_code != 200:
                     update_format_status(job_id, "carousel", "error")
                     add_log(job_id, f"Carousel generation error: {resp.text}")
-                    return False
+                    return {"ok": False, "reflection_summary": ""}
+                resp_data = resp.json() if hasattr(resp, "json") else {}
+                summary = resp_data.get("reflection_summary", "") if isinstance(resp_data, dict) else ""
+                new_content_id = resp_data.get("content_id") if isinstance(resp_data, dict) else None
 
             update_format_status(job_id, "carousel", "complete")
-            add_log(job_id, "Carousel format generated successfully")
+            add_log(job_id, "Carousel format refined successfully" if job_options.get("is_regeneration") else "Carousel format generated successfully")
 
-            # Render images
+            # Render images for the newly created carousel item
             items = list_content(job_id)
-            carousel_item = next((it for it in items if it["format"] == "carousel"), None)
+            carousel_item = None
+            if new_content_id:
+                carousel_item = next((it for it in items if it["id"] == new_content_id), None)
+            if not carousel_item:
+                carousel_item = next((it for it in reversed(items) if it["format"] == "carousel"), None)
+
             if carousel_item:
                 opts = job_options
                 method = opts.get("image_method") or opts.get("images") or "code_rendered"
                 images_url = f"http://127.0.0.1:{PORTS['svc_images']}/render"
-                with httpx.Client(timeout=60.0) as client:
-                    img_resp = client.post(
+                with httpx.Client(timeout=60.0) as img_client:
+                    img_resp = img_client.post(
                         images_url,
                         json={
                             "job_id": job_id,
@@ -132,17 +305,18 @@ def run_format(job_id: str, format_name: str) -> bool:
                         add_log(job_id, f"Slide images rendered via {method}{ch_info}")
                     else:
                         add_log(job_id, f"Image rendering warning: {img_resp.text}")
-            return True
+            return {"ok": True, "reflection_summary": summary}
         except Exception as e:
             update_format_status(job_id, "carousel", "error")
             add_log(job_id, f"Carousel generation service error: {str(e)}")
-            return False
+            return {"ok": False, "reflection_summary": ""}
 
     elif format_name == "video":
         video_template = job_options.get("templates", {}).get("video", "explainer")
         video_url = f"http://127.0.0.1:{PORTS['svc_video']}/render"
+        vid_timeout = 180.0 if job_options.get("is_regeneration") else 120.0
         try:
-            with httpx.Client(timeout=120.0) as client:
+            with httpx.Client(timeout=vid_timeout) as client:
                 resp = client.post(
                     video_url,
                     json={
@@ -153,19 +327,85 @@ def run_format(job_id: str, format_name: str) -> bool:
                     },
                 )
                 if resp.status_code == 200:
+                    resp_data = resp.json() if hasattr(resp, "json") else {}
+                    summary = resp_data.get("reflection_summary", "") if isinstance(resp_data, dict) else ""
                     update_format_status(job_id, "video", "complete")
-                    add_log(job_id, "Video format generated successfully")
-                    return True
+                    add_log(job_id, "Video format refined successfully" if job_options.get("is_regeneration") else "Video format generated successfully")
+                    return {"ok": True, "reflection_summary": summary}
                 else:
                     update_format_status(job_id, "video", "error")
                     add_log(job_id, f"Video generation error: {resp.text}")
-                    return False
+                    return {"ok": False, "reflection_summary": ""}
         except Exception as e:
             update_format_status(job_id, "video", "error")
             add_log(job_id, f"Video generation service error: {str(e)}")
-            return False
+            return {"ok": False, "reflection_summary": ""}
 
-    return False
+    return {"ok": False, "reflection_summary": ""}
+
+
+def run_format(job_id: str, format_name: str) -> bool:
+    """Execute generation for a single format, returning True on success, False on error."""
+    result = run_format_with_details(job_id, format_name)
+    return bool(result.get("ok"))
+
+
+def run_formats_regenerate(
+    job_id: str,
+    formats: List[str],
+    feedback: Optional[str] = None,
+    event_id: Optional[str] = None,
+) -> Dict[str, bool]:
+    """Run reflection-loop refinement for one or more formats with snapshot rollback on failure."""
+    job = get_job(job_id)
+    if not job:
+        return {}
+
+    clean_feedback = (feedback or "").strip()
+    results: Dict[str, bool] = {}
+    reflection_notes: Dict[str, str] = {}
+
+    for fmt in formats:
+        update_format_status(job_id, fmt, "running")
+        snapshot = _snapshot_format_artifacts(job_id, fmt)
+        extra_opts: Dict[str, Any] = {
+            "is_regeneration": True,
+            "regeneration_feedback": clean_feedback,
+            **snapshot.get("existing_data", {}),
+        }
+
+        res = run_format_with_details(job_id, fmt, extra_options=extra_opts, preserve_existing=True)
+        ok = bool(res.get("ok"))
+        results[fmt] = ok
+
+        if ok:
+            _commit_format_snapshot(job_id, fmt, snapshot)
+            if res.get("reflection_summary"):
+                reflection_notes[fmt] = res["reflection_summary"]
+        else:
+            _rollback_format_snapshot(snapshot)
+            if snapshot.get("old_item_ids"):
+                update_format_status(job_id, fmt, "complete")
+                add_log(job_id, f"Refinement failed for '{fmt}'; previous version preserved on disk.")
+
+    if event_id and reflection_notes:
+        try:
+            update_regeneration_event_notes(event_id, reflection_notes)
+        except Exception:
+            pass
+
+    latest_job = get_job(job_id)
+    if latest_job:
+        fmt_statuses = latest_job.get("format_status", {})
+        if any(v == "complete" for v in fmt_statuses.values()):
+            update_job_status(job_id, "complete")
+        elif all(v == "error" for v in results.values()):
+            update_job_status(job_id, "error", error="Refinement failed for selected format(s)")
+        else:
+            update_job_status(job_id, "complete")
+
+    add_log(job_id, f"Refinement run finished for {formats}: {results}")
+    return results
 
 
 def begin_node(state: JobGraphState) -> Dict[str, Any]:

@@ -1,7 +1,7 @@
 """Web search strategy using DuckDuckGo with Wikipedia fallback, domain filtering, and keyword relevance checks."""
 
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 import httpx
 from duckduckgo_search import DDGS
@@ -78,36 +78,69 @@ def _search_wikipedia(topic: str) -> List[Dict[str, str]]:
     return results
 
 
-def search(topic: str) -> Dict[str, Any]:
-    """Search DuckDuckGo with Wikipedia fallback, returning aggregated text snippets and source URLs."""
-    topic = (topic or "").strip()
-    if not topic:
-        return {"text": "", "sources": []}
-
-    results: List[Dict[str, str]] = []
-
-    # 1. Try DuckDuckGo Search with relevance checking
+def _ddg_query(query: str, topic: str, limit: int = 5) -> List[Dict[str, str]]:
+    """Run a single DuckDuckGo text query and return filtered results."""
+    found: List[Dict[str, str]] = []
     try:
         with DDGS() as ddgs:
-            raw_results = list(ddgs.text(topic, max_results=8))
+            raw_results = list(ddgs.text(query, max_results=max(limit + 3, 6)))
             for item in raw_results:
                 title = item.get("title", "")
                 snippet = item.get("body", "")
                 url = item.get("href", "")
                 if (title or snippet) and is_result_relevant(topic, title, snippet, url):
-                    results.append({"title": title, "snippet": snippet, "url": url})
-                    if len(results) >= 5:
+                    found.append({"title": title, "snippet": snippet, "url": url})
+                    if len(found) >= limit:
                         break
     except Exception:
         pass
+    return found
 
-    # 2. If DDG returned 0 relevant results, fallback to Wikipedia
+
+def search(topic: str, focus_plan: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Search DuckDuckGo with optional focus-cluster enrichment and Wikipedia fallback."""
+    topic = (topic or "").strip()
+    if not topic:
+        return {"text": "", "sources": []}
+
+    results: List[Dict[str, str]] = []
+    seen_urls = set()
+
+    def _add_unique(items: List[Dict[str, str]], cap: int) -> None:
+        added = 0
+        for item in items:
+            u = (item.get("url") or "").strip()
+            if u and u in seen_urls:
+                continue
+            if u:
+                seen_urls.add(u)
+            results.append(item)
+            added += 1
+            if added >= cap:
+                break
+
+    clusters = (focus_plan or {}).get("clusters") or []
+    if clusters:
+        # 1. Primary topic query (preserves core topic grounding)
+        _add_unique(_ddg_query(topic, topic, limit=5), cap=3)
+        # 2. Supplementary proportional queries per focus cluster
+        for idx, cluster in enumerate(clusters):
+            c_tags = cluster.get("hashtags") or []
+            if not c_tags:
+                continue
+            slot_cap = 2 if idx == 0 or (cluster.get("weight_pct", 0) >= 50) else 1
+            sub_query = f"{topic} {' '.join(c_tags[:3])}"
+            _add_unique(_ddg_query(sub_query, topic, limit=4), cap=slot_cap)
+    else:
+        _add_unique(_ddg_query(topic, topic, limit=5), cap=5)
+
+    # 3. If DDG returned 0 relevant results, fallback to Wikipedia
     if not results:
         wiki_results = _search_wikipedia(topic)
         if wiki_results:
-            results.extend(wiki_results)
+            _add_unique(wiki_results, cap=5)
 
-    # 3. If still empty, synthesize an authoritative baseline outline
+    # 4. If still empty, synthesize an authoritative baseline outline
     if not results:
         results.append({
             "title": f"Key Themes and Overview: {topic}",

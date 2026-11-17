@@ -65,17 +65,22 @@ def test_mastodon_caption_truncation():
 
 
 def test_publish_api_success_with_mock():
+    import httpx
     os.environ["MASTODON_BASE_URL"] = "https://mastodon.example"
     os.environ["MASTODON_ACCESS_TOKEN"] = "valid_token"
 
-    def mock_post(url, **kwargs):
+    orig_post = httpx.Client.post
+
+    def mock_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
         mock_resp = MagicMock()
         mock_resp.status_code = 200
         mock_resp.json.return_value = {"url": "https://mastodon.example/@autumn/999"}
         return mock_resp
 
     client = TestClient(publisher_app)
-    with patch("httpx.Client.post", side_effect=mock_post):
+    with patch.object(httpx.Client, "post", mock_post):
         resp = client.post("/publish", json={"platform": "mastodon", "text": "Autumn proof post"})
         assert resp.status_code == 200
         data = resp.json()

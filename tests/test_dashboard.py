@@ -107,8 +107,8 @@ def test_retry_format_validation_and_conflict():
     assert "Only failed formats" in resp_conflict.json()["detail"]
 
 
-@patch("services.orchestrator.graph.httpx.Client.post")
-def test_retry_failed_blog_success(mock_post):
+def test_retry_failed_blog_success():
+    import httpx
     job = create_job("text", "Retry blog test", options={"formats": ["blog"]})
     update_job_status(job["id"], "complete")
     update_format_status(job["id"], "blog", "error")
@@ -121,12 +121,18 @@ def test_retry_failed_blog_success(mock_post):
     mock_resp = MagicMock()
     mock_resp.status_code = 200
     mock_resp.json.return_value = {"content_id": "new-blog-123", "title": "New Blog"}
-    mock_post.return_value = mock_resp
 
-    orch_client = TestClient(orchestrator_app)
-    resp = orch_client.post("/rerun", json={"job_id": job["id"], "format": "blog"})
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "complete"
+    orig_post = httpx.Client.post
+    def custom_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
+        return mock_resp
+
+    with patch.object(httpx.Client, "post", custom_post):
+        orch_client = TestClient(orchestrator_app)
+        resp = orch_client.post("/rerun", json={"job_id": job["id"], "format": "blog"})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "complete"
 
     # Verify old content was removed
     assert get_content(old_content["id"]) is None
@@ -137,8 +143,8 @@ def test_retry_failed_blog_success(mock_post):
     assert updated_job["status"] == "complete"
 
 
-@patch("services.orchestrator.graph.httpx.Client.post")
-def test_retry_failure_leaves_job_complete_and_format_error(mock_post):
+def test_retry_failure_leaves_job_complete_and_format_error():
+    import httpx
     job = create_job("text", "Retry failure test", options={"formats": ["video"]})
     update_job_status(job["id"], "complete")
     update_format_status(job["id"], "video", "error")
@@ -146,12 +152,18 @@ def test_retry_failure_leaves_job_complete_and_format_error(mock_post):
     mock_resp = MagicMock()
     mock_resp.status_code = 502
     mock_resp.text = "Video render service down"
-    mock_post.return_value = mock_resp
 
-    orch_client = TestClient(orchestrator_app)
-    resp = orch_client.post("/rerun", json={"job_id": job["id"], "format": "video"})
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "error"
+    orig_post = httpx.Client.post
+    def custom_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
+        return mock_resp
+
+    with patch.object(httpx.Client, "post", custom_post):
+        orch_client = TestClient(orchestrator_app)
+        resp = orch_client.post("/rerun", json={"job_id": job["id"], "format": "video"})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "error"
 
     updated_job = get_job(job["id"])
     assert updated_job["format_status"]["video"] == "error"

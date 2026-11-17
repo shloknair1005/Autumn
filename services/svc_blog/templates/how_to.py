@@ -53,25 +53,62 @@ class HowToTemplate:
             "  ],\n"
             '  "infographics": [\n'
             "    {\n"
-            '      "type": "pipeline" or "decision_matrix",\n'
-            '      "title": "7 Layers of Continuous Validation / Decision Matrix",\n'
-            '      "caption": "Information flow and progressive verification gates",\n'
+            '      "type": "flowchart" | "pipeline" | "decision_matrix" | "layered_architecture" | "anti_pattern_vs_solution" | "metrics_callout" | "narrative_story" | "hub_and_spoke" | "primitives_grid" | "flywheel_loop" | "evolution_roadmap" | "quadrant_matrix",\n'
+            '      "title": "Implementation Flowchart / 7 Layers of Continuous Validation / Decision Gate",\n'
+            '      "caption": "Step-by-step information flow, execution gates, and progressive verification",\n'
             '      "section_target": 0,\n'
+            '      "stages": [{"title": "Stage 1", "description": "Context Discovery & Ingestion", "badge": "STAGE 01"}],\n'
+            '      "steps": [{"name": "Step 1", "desc": "Schema Linters & Type Checking"}],\n'
+            '      "decision_gate": {"question": "Requires fresh context or isolated workspace?", "yes": "Spawn Branch", "no": "Fold into Loop"},\n'
+            '      "paths": {"fast": "Deterministic Execution", "recovery": "Escalation & Review"},\n'
+            '      "tiers": [{"name": "Execution Tier", "role": "Tool invocation and agent runtime", "badge": "RUNTIME", "components": ["Agent Loop", "Sandboxed Shell"]}],\n'
             '      "layers": [\n'
             '        {"name": "Pre-PR Verification", "desc": "Linters and diff-checks", "status": "VERIFIED"},\n'
             '        {"name": "Multi-Agent AI Review", "desc": "Contextual analysis panel", "status": "GATE"},\n'
             '        {"name": "Dynamic Approvals", "desc": "Low risk auto-merge, high risk human", "status": "AUTO-MERGE"}\n'
             '      ],\n'
-            '      "nodes": [\n'
-            '        {"question": "Requires clean slate / no bias?", "yes": "Keep Subagent (Fresh Context)", "no": "Fold into Loop"}\n'
+            '      "items": [\n'
+            '        {"approach": "Ad-hoc Scripts", "latency": "< 200ms", "cost": "$", "autonomy": "Low", "resilience": "Poor", "recommendation": "Trivial tasks only"},\n'
+            '        {"approach": "Governed Pipeline", "latency": "1 - 2s", "cost": "$$", "autonomy": "High", "resilience": "Superior", "recommendation": "Production systems"}\n'
             '      ]\n'
             "    }\n"
             "  ],\n"
             '  "tags": ["Tutorial", "Architecture", "Engineering"]\n'
             "}\n\n"
-            "Provide 3 to 4 concise, high-signal sequential steps (800 - 1,200 words total). Keep explanations dense and actionable without conversational filler. Include actionable code snippets, guardrail tables, and at least 1 Anthropic architectural diagram (pipeline or decision_matrix).\n"
+            "TOPIC-TO-ARCHETYPE GUIDELINES (Select the archetype that best illustrates this tutorial):\n"
+            "- Step Execution, Routing & Decision Trees -> 'flowchart' (stages, decision_gate, paths, steps) or 'pipeline' (layers)\n"
+            "- Architecture Stacks & Runtime Environments -> 'layered_architecture' (tiers) or 'hub_and_spoke' (inputs, hub, outputs)\n"
+            "- Guardrails, Best Practices & Traps -> 'anti_pattern_vs_solution' (anti_pattern, solution) or 'decision_matrix' (items)\n"
+            "- Performance & Observability Outcomes -> 'metrics_callout' (metrics) or 'flywheel_loop' (nodes, center_label)\n\n"
+            "Provide 3 to 4 concise, high-signal sequential steps (800 - 1,200 words total). Keep explanations dense and actionable without conversational filler. Include actionable code snippets, guardrail tables, and at least 1 architectural diagram infographic (flowchart, pipeline, decision_matrix, layered_architecture, or any of the 12 supported archetypes).\n"
             "Do not include markdown code block quotes around the JSON."
         )
+
+        info_count_opt = opts.get("infographic_count")
+        infographic_instruction = ""
+        if info_count_opt == "2":
+            infographic_instruction = (
+                "INFOGRAPHIC DENSITY REQUIREMENT: Include exactly 2 distinct architectural diagram infographics in the 'infographics' array. "
+                "Each infographic MUST use a DIFFERENT archetype (e.g. pair pipeline or layered_architecture with decision_matrix or anti_pattern_vs_solution). "
+                "Assign distinct 'section_target' values spaced across the implementation steps.\n\n"
+            )
+        elif info_count_opt == "3":
+            infographic_instruction = (
+                "INFOGRAPHIC DENSITY REQUIREMENT: Include exactly 3 distinct architectural diagram infographics in the 'infographics' array. "
+                "Each infographic MUST use a DIFFERENT archetype (e.g. pipeline, decision_matrix, layered_architecture). "
+                "Assign distinct 'section_target' values (0-indexed) spaced across early, middle, and late implementation steps.\n\n"
+            )
+        elif info_count_opt == "per_section":
+            infographic_instruction = (
+                "INFOGRAPHIC DENSITY REQUIREMENT: Include 1 architectural diagram infographic for each major step in the 'infographics' array (up to 4-5 total). "
+                "Ensure maximum archetype diversity without repeating the same archetype sequentially.\n\n"
+            )
+        elif info_count_opt == "auto":
+            infographic_instruction = (
+                "INFOGRAPHIC DENSITY REQUIREMENT: Include 2 to 3 distinct architectural diagram infographics in the 'infographics' array. "
+                "Each infographic MUST use a DIFFERENT archetype and distinct 'section_target' (0-indexed) to provide rich visual coverage across early, middle, and late steps.\n\n"
+            )
+
         instructions = template_body or (
             "Write a step-by-step architectural blueprint breaking down the implementation into progressive technical steps."
         )
@@ -95,6 +132,7 @@ class HowToTemplate:
 
         user = (
             f"{instructions}\n\n"
+            f"{infographic_instruction}"
             f"{topic_instruction}"
             f"SOURCE MATERIAL / RESEARCH CONTEXT:\n{transcript}\n\n"
             f"IMPORTANT: Deeply explore and write comprehensively about the target subject. "

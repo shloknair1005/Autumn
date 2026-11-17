@@ -4,6 +4,21 @@ from typing import Any, Dict, List, Tuple
 from shared import registry
 
 
+HOOK_ENGINE_INSTRUCTION = (
+    "PROVOCATIVE HOOK ENGINE & PATTERN-INTERRUPT RULES (SLIDE 1):\n"
+    "Banned Bland Cliches (NEVER use these): 'Understanding X', 'A Guide to X', 'An Introduction to X', '5 Tips for X', 'Overview of X', 'Deep Dive into X'.\n"
+    "Slide 1 MUST employ a high-contrast pattern-interrupt formula:\n"
+    "  1. Contrarian Thesis: 'Why [Common Practice] Fails at Scale', 'Why 90% of Teams Get [X] Wrong', 'Stop Doing [X]'\n"
+    "  2. High-Stakes Friction: 'The Invisible Tax Costing Your Team 20h/Week', 'The Silent Latency Killer in Your Stack'\n"
+    "  3. Mental Model Metaphor: '[X] is Not [Y]—It is [Z]', 'Treating [System] Like an OS, Not a Script'\n"
+    "  4. Paradigm Shift: 'From Manual [Old Way] to Autonomous [New Way]', 'The Shift Nobody Saw Coming'\n"
+    "Mandatory Slide 1 Requirements:\n"
+    "- 'kicker': High-tension, uppercase problem tag (e.g. 'THE INVISIBLE TAX', 'ENGINEERING BOTTLENECK', 'PARADIGM SHIFT', 'THE FATAL FLAW').\n"
+    "- 'title': Punchy, bold pattern-interrupt hook (max 8-10 words, 2 lines max).\n"
+    "- 'subtitle': 1 clear, high-signal sentence establishing why this matters right now.\n\n"
+)
+
+
 def validate_and_normalize_deck(deck: Dict[str, Any]) -> List[str]:
     """Validate slide deck structure and enforce archetype limits and normalizations.
     Returns list of validation error strings (empty if valid).
@@ -152,6 +167,7 @@ class ClassicCarouselTemplate:
             "You turn technical ideas and transcripts into an authoritative 5-slide visual carousel deck.\n"
             f"TARGET CHANNEL: {channel.upper()}.\n"
             f"CHANNEL TONE GUIDELINE: {tone_instruction}\n\n"
+            f"{HOOK_ENGINE_INSTRUCTION}"
             "SLIDE ARCHETYPES REQUIREMENT:\n"
             "Slide 1: 'hook_circuit' - A bold hook headline, kicker badge, sub-explainer, and 3-step connected circuit nodes.\n"
             "Slide 2: 'comparison' - The bottleneck contrast with an 'old_way' (failure points) vs 'new_way' (streamlined model).\n"

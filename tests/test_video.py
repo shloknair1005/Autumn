@@ -115,14 +115,13 @@ def test_concatenate_scenes_removes_intermediate_clips(tmp_path):
 @patch("services.svc_video.pipeline.speak")
 @patch("services.svc_video.pipeline.assemble_scene_clip")
 @patch("services.svc_video.pipeline.concatenate_scenes")
-@patch("services.svc_video.pipeline.httpx.Client.post")
 def test_video_render_api_success(
-    mock_post_frame,
     mock_concat,
     mock_assemble,
     mock_speak,
     mock_generate,
 ):
+    import httpx
     job = create_job(source_kind="text", source_value="Source transcript", options={})
 
     mock_generate.return_value = json.dumps({
@@ -136,23 +135,29 @@ def test_video_render_api_success(
     mock_resp = MagicMock()
     mock_resp.status_code = 200
     mock_resp.json.return_value = {"frame_path": str(DATA_DIR / "dummy_frame.png")}
-    mock_post_frame.return_value = mock_resp
 
-    client = TestClient(video_app)
-    resp = client.post(
-        "/render",
-        json={
-            "job_id": job["id"],
-            "transcript": "Source transcript",
-            "template_id": "explainer",
-        },
-    )
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["title"] == "Generated Explainer Video"
-    assert data["scene_count"] == 5
-    assert len(data["files"]) == 1
-    assert "video.mp4" in data["files"][0]
+    orig_post = httpx.Client.post
+    def custom_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
+        return mock_resp
+
+    with patch.object(httpx.Client, "post", custom_post):
+        client = TestClient(video_app)
+        resp = client.post(
+            "/render",
+            json={
+                "job_id": job["id"],
+                "transcript": "Source transcript",
+                "template_id": "explainer",
+            },
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["title"] == "Generated Explainer Video"
+        assert data["scene_count"] == 5
+        assert len(data["files"]) == 1
+        assert "video.mp4" in data["files"][0]
 
 
 @patch("services.svc_video.pipeline.generate")

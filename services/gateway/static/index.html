@@ -17,6 +17,7 @@
             <nav class="nav-links">
                 <a href="#new-job" class="nav-item active" id="nav-new-job">New Job</a>
                 <a href="#history" class="nav-item" id="nav-history">History</a>
+                <a href="#studio" class="nav-item" id="nav-studio">🎨 Infographics Studio</a>
                 <a href="#schedule" class="nav-item" id="nav-schedule">Schedule</a>
                 <a href="#settings" class="nav-item" id="nav-settings">Settings</a>
             </nav>
@@ -28,6 +29,25 @@
                 <div class="card-header">
                     <h2>Create New Job</h2>
                     <p class="subtitle">Turn raw input into structured blog, carousel, and video content.</p>
+                </div>
+
+                <!-- Configuration Preset Selector Bar -->
+                <div class="preset-bar-card">
+                    <div class="preset-bar-left">
+                        <span class="preset-icon">🔖</span>
+                        <label for="preset-select" class="preset-label">Preset:</label>
+                        <select id="preset-select" class="preset-select">
+                            <option value="">-- Custom Configuration --</option>
+                        </select>
+                    </div>
+                    <div class="preset-bar-right">
+                        <button type="button" id="btn-save-as-preset" class="preset-btn" title="Save current form settings as a preset">
+                            💾 Save As Preset
+                        </button>
+                        <button type="button" id="btn-manage-presets" class="preset-btn" title="Manage saved presets">
+                            ⚙️ Presets
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Input Tabs -->
@@ -61,6 +81,19 @@
                             <label for="source-topic">Topic or Search Query</label>
                             <input type="text" id="source-topic" class="text-input" placeholder="e.g. Agentic AI workflows in 2026">
                         </div>
+                    </div>
+
+                    <!-- Optional Focus Hashtags (Applies across Text, File/Video, and Topic) -->
+                    <div class="form-group focus-hashtags-group">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <label for="focus-hashtags-input">Focus Hashtags <span style="font-weight: 400; color: #64748b;">(Optional)</span></label>
+                            <button type="button" id="btn-clear-focus-hashtags" class="focus-clear-btn hidden">Clear tags</button>
+                        </div>
+                        <div id="focus-hashtags-wrapper" class="focus-hashtags-wrapper">
+                            <div id="focus-hashtags-chips" class="focus-hashtags-chips"></div>
+                            <input type="text" id="focus-hashtags-input" class="focus-hashtags-input" placeholder="e.g. #creativity, #abstract, #technology (press Enter or comma)">
+                        </div>
+                        <p class="input-hint">Steer what parts of the topic or document Autumn focuses on. Multiple tags on one theme increase its proportional concentration while keeping other tags included.</p>
                     </div>
 
                     <div class="form-row">
@@ -98,6 +131,21 @@
                                 <option value="classic">Classic Carousel</option>
                                 <option value="listicle">Numbered List</option>
                                 <option value="story">Story Arc</option>
+                                <option value="visual_infographic">Visual Infographic (Minimalist)</option>
+                                <option value="one_pager">Architectural One-Pager (Cheat Sheet)</option>
+                                <option value="bold_editorial">Bold Editorial Playbook (Neel Sikdar style)</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group flex-1" id="one-pager-archetype-group" style="display: none;">
+                            <label for="one-pager-archetype-select">One-Pager Archetype</label>
+                            <select id="one-pager-archetype-select" class="text-input">
+                                <option value="auto">Auto-Detect by Topic (Recommended)</option>
+                                <option value="system_topology">System Topology Blueprint (ByteByteGo style)</option>
+                                <option value="dual_paradigm">Dual Paradigm Shift (SDLC vs ADLC)</option>
+                                <option value="stack_architecture">4-Tier Stack Architecture</option>
+                                <option value="decision_matrix">2x2 Decision Matrix & Trade-offs</option>
+                                <option value="anti_pattern_playbook">Anti-Pattern vs Best Practice Playbook</option>
                             </select>
                         </div>
 
@@ -109,6 +157,11 @@
                                 <option value="story">Story Video</option>
                             </select>
                         </div>
+                    </div>
+
+                    <div class="templates-action-bar">
+                        <button type="button" id="btn-open-template-url-modal" class="tpl-link-btn">✨ Create Template from Post Link</button>
+                        <button type="button" id="btn-manage-custom-templates" class="tpl-manage-btn">🗂 Manage Custom Templates</button>
                     </div>
 
                     <div class="form-group" id="carousel-channels-group">
@@ -147,11 +200,20 @@
                         </div>
                     </div>
 
-                    <div class="form-group">
+                    <div class="form-group" style="margin-top: 6px;">
                         <label class="checkbox-label" style="font-weight: 500; cursor: pointer;">
                             <input type="checkbox" id="include-infographics-toggle" checked>
                             <span>Include Visual Infographics in Blog Posts (High-Res Visual Cards)</span>
                         </label>
+                        <div id="infographic-count-container" style="margin-top: 8px; margin-left: 24px; display: flex; align-items: center; gap: 8px;">
+                            <label for="infographic-count-select" style="font-size: 0.85rem; color: var(--color-text-muted, #94a3b8); font-weight: 500;">Diagram Density:</label>
+                            <select id="infographic-count-select" class="select-input" style="padding: 4px 10px; font-size: 0.85rem; border-radius: 4px; border: 1px solid var(--color-border, #334155); background: var(--color-bg-card, #1e293b); color: inherit;">
+                                <option value="auto" selected>Auto (2-3 based on post length)</option>
+                                <option value="2">2 Infographics (Foundational + Impact)</option>
+                                <option value="3">3 Infographics (Full System Arc)</option>
+                                <option value="per_section">1 per Major Section (Max 5)</option>
+                            </select>
+                        </div>
                     </div>
                     </div>
 
@@ -168,7 +230,10 @@
                         <h2 id="result-title">Job Result</h2>
                         <p id="result-subtitle" class="subtitle">Generated Assets</p>
                     </div>
-                    <button type="button" id="close-result-btn" class="btn btn-secondary">Close Viewer</button>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <button type="button" id="btn-regen-all-result" class="btn btn-regen">✨ Refine / Regenerate All</button>
+                        <button type="button" id="close-result-btn" class="btn btn-secondary">Close Viewer</button>
+                    </div>
                 </div>
                 <div id="result-body" class="result-container">
                     <!-- Populated dynamically -->
@@ -225,6 +290,109 @@
                     </table>
                 </div>
             </section>
+
+            <!-- Infographics Studio & Visual Showcase Section -->
+            <section id="studio-section" class="card" style="display: none;">
+                <div class="card-header flex-between" style="border-bottom: 1px solid #334155; padding-bottom: 16px; margin-bottom: 20px;">
+                    <div>
+                        <h2>🎨 Infographics Studio &amp; Showcase</h2>
+                        <p class="subtitle">Inspect Autumn's premier architectural diagrams across all 12+ archetypes or live-generate custom diagrams in seconds.</p>
+                    </div>
+                    <div>
+                        <span class="badge" style="background: rgba(200, 90, 50, 0.2); color: #f97316; border: 1px solid rgba(200, 90, 50, 0.4); font-size: 0.8rem; padding: 4px 10px; border-radius: 12px; font-weight: 600;">Anthropic Editorial Standard</span>
+                    </div>
+                </div>
+
+                <!-- 1. Live Interactive Generator / Playground -->
+                <div class="studio-generator-box" style="background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 18px 20px; margin-bottom: 28px;">
+                    <h3 style="margin-top: 0; margin-bottom: 6px; font-size: 1.05rem; color: #f8fafc; display: flex; align-items: center; gap: 8px;">
+                        <span>⚡</span> Live Standalone Diagram Generator
+                    </h3>
+                    <p style="font-size: 0.82rem; color: #94a3b8; margin-top: 0; margin-bottom: 14px;">
+                        Enter any technical topic or system design prompt to synthesize and render a publication-grade 1200×675 diagram instantly — without waiting for a full pipeline job.
+                    </p>
+                    <form id="studio-generate-form" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end;">
+                        <div style="flex: 2; min-width: 260px;">
+                            <label for="studio-topic-input" style="display: block; font-size: 0.78rem; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">Technical Topic or System Design Prompt</label>
+                            <input type="text" id="studio-topic-input" class="text-input tpl-dark-input" placeholder="e.g. Decoupled Knowledge Graph in Multi-Agent Swarms" required style="width: 100%;">
+                        </div>
+                        <div style="flex: 1; min-width: 220px;">
+                            <label for="studio-archetype-select" style="display: block; font-size: 0.78rem; font-weight: 600; color: #cbd5e1; margin-bottom: 6px;">Visual Archetype</label>
+                            <select id="studio-archetype-select" class="text-input tpl-dark-input" style="width: 100%;">
+                                <optgroup label="Flowcharts &amp; Workflows">
+                                    <option value="flowchart" selected>Branching Flowchart &amp; Decision Gate</option>
+                                    <option value="pipeline">Progressive Pipeline Verification Funnel</option>
+                                    <option value="flywheel_loop">Continuous Context &amp; Knowledge Flywheel</option>
+                                </optgroup>
+                                <optgroup label="Systems Architecture">
+                                    <option value="layered_architecture">Layered Protocol &amp; Semantic Stack</option>
+                                    <option value="hub_and_spoke">Hub-and-Spoke Topology (MCP Hub)</option>
+                                    <option value="primitives_grid">Four Architectural Primitives Grid</option>
+                                </optgroup>
+                                <optgroup label="Story &amp; Strategy">
+                                    <option value="narrative_story">Multi-Chapter Narrative Story</option>
+                                    <option value="evolution_roadmap">Chronological Era Evolution Roadmap</option>
+                                    <option value="anti_pattern_vs_solution">Anti-Pattern vs Solution Blueprint</option>
+                                </optgroup>
+                                <optgroup label="Decisions &amp; Metrics">
+                                    <option value="decision_matrix">Architectural Decision Evaluation Matrix</option>
+                                    <option value="quadrant_matrix">Strategic 4-Quadrant Positioning Matrix</option>
+                                    <option value="metrics_callout">Production Telemetry &amp; Impact Callout</option>
+                                </optgroup>
+                            </select>
+                        </div>
+                        <div>
+                            <button type="submit" id="btn-studio-generate" class="submit-btn" style="height: 38px; padding: 0 20px; font-size: 0.88rem; font-weight: 600; display: flex; align-items: center; gap: 8px;">
+                                <span>✨</span> Generate Diagram
+                            </button>
+                        </div>
+                    </form>
+
+                    <!-- Live Generation Result Preview Container -->
+                    <div id="studio-generate-result" style="display: none; margin-top: 18px; padding-top: 18px; border-top: 1px solid #1e293b;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+                            <div>
+                                <h4 id="studio-result-title" style="margin: 0; color: #f8fafc; font-size: 1rem;"></h4>
+                                <p id="studio-result-caption" style="margin: 2px 0 0 0; color: #94a3b8; font-size: 0.8rem;"></p>
+                            </div>
+                            <div style="display: flex; gap: 8px;">
+                                <button type="button" id="btn-studio-result-inspect" class="preset-btn" style="font-size: 0.78rem;">🔍 Zoom / Spec</button>
+                                <button type="button" id="btn-studio-result-download" class="preset-btn" style="font-size: 0.78rem;">⬇️ Download PNG</button>
+                                <button type="button" id="btn-studio-result-close" class="focus-clear-btn" style="font-size: 0.78rem;">Close Preview</button>
+                            </div>
+                        </div>
+                        <div style="text-align: center; background: #020617; border-radius: 8px; padding: 12px; border: 1px solid #1e293b; cursor: pointer;" id="studio-result-preview-box">
+                            <img id="studio-result-img" src="" alt="Generated Diagram" style="max-width: 100%; height: auto; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.4);">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. Showcase Gallery Section -->
+                <div>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h3 style="margin: 0; color: #f8fafc; font-size: 1.1rem;">Curated Reference Showcase Gallery</h3>
+                            <p style="margin: 2px 0 0 0; color: #94a3b8; font-size: 0.8rem;">Zero-latency pre-rendered reference diagrams across all 12+ architectural archetypes.</p>
+                        </div>
+                        <!-- Category Filter Pills -->
+                        <div class="tabs-nav" id="studio-category-filters" style="margin-bottom: 0;">
+                            <button type="button" class="tab-btn active" data-category="all">All (12)</button>
+                            <button type="button" class="tab-btn" data-category="architecture">Systems Architecture</button>
+                            <button type="button" class="tab-btn" data-category="flowchart">Flowcharts &amp; Pipelines</button>
+                            <button type="button" class="tab-btn" data-category="story">Story &amp; Strategy</button>
+                            <button type="button" class="tab-btn" data-category="decision">Decision &amp; Metrics</button>
+                        </div>
+                    </div>
+
+                    <!-- Gallery Grid -->
+                    <div id="studio-gallery-grid" class="studio-gallery-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 18px;">
+                        <div style="grid-column: 1 / -1; text-align: center; padding: 40px; color: #64748b;">
+                            Loading showcase gallery...
+                        </div>
+                    </div>
+                </div>
+            </section>
+
             <!-- Schedule Section -->
             <section id="schedule-section" class="card" style="display: none;">
                 <div class="card-header">
@@ -330,6 +498,9 @@
                             <option value="classic">Classic 5-10 Slide Deck</option>
                             <option value="listicle">Numbered List Deck</option>
                             <option value="story">Narrative Story Deck</option>
+                            <option value="visual_infographic">Visual Infographic (Minimalist)</option>
+                            <option value="one_pager">Architectural One-Pager (Cheat Sheet)</option>
+                            <option value="bold_editorial">Bold Editorial Playbook (Neel Sikdar style)</option>
                         </select>
                     </div>
 
@@ -367,6 +538,225 @@
                 <button type="button" id="btn-modal-rerender-no" class="editor-btn editor-btn-cancel">No, Update HTML Only</button>
                 <button type="button" id="btn-modal-rerender-yes" class="editor-btn editor-btn-save">Yes, Re-render PNGs</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Save Preset Modal -->
+    <div id="save-preset-modal" class="content-modal-overlay" style="display: none;">
+        <div class="content-modal-card">
+            <h4>Save Configuration Preset</h4>
+            <p>Save current output formats, templates, social channels, and graphics settings for 1-click reuse.</p>
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label for="preset-modal-name">Preset Name *</label>
+                <input type="text" id="preset-modal-name" class="text-input" placeholder="e.g. B2B Thought Leadership" required>
+            </div>
+            <div class="form-group" style="margin-bottom: 12px;">
+                <label for="preset-modal-desc">Description (Optional)</label>
+                <input type="text" id="preset-modal-desc" class="text-input" placeholder="e.g. How-To Blog + IG Carousel with Infographics">
+            </div>
+            <div class="form-group" style="margin-bottom: 16px;">
+                <label class="checkbox-label" style="display: inline-flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="preset-modal-default">
+                    <span>Set as Default Preset on Launch</span>
+                </label>
+            </div>
+            <div id="preset-summary-chips" class="preset-summary-chips" style="margin-bottom: 16px; font-size: 0.8rem; color: #94a3b8; display: flex; flex-wrap: wrap; gap: 6px;"></div>
+            <div class="content-modal-actions">
+                <button type="button" id="btn-modal-preset-cancel" class="editor-btn editor-btn-cancel">Cancel</button>
+                <button type="button" id="btn-modal-preset-save" class="editor-btn editor-btn-save">Save Preset</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manage Presets Modal -->
+    <div id="manage-presets-modal" class="content-modal-overlay" style="display: none;">
+        <div class="content-modal-card" style="max-width: 580px;">
+            <h4>Manage Configuration Presets</h4>
+            <p>Switch your default preset or remove presets you no longer need.</p>
+            <div id="manage-presets-list" class="manage-presets-list" style="max-height: 320px; overflow-y: auto; margin-bottom: 16px;">
+                <!-- Populated dynamically via app.js -->
+            </div>
+            <div class="content-modal-actions">
+                <button type="button" id="btn-modal-manage-close" class="editor-btn editor-btn-cancel">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Reflection & Content Refinement Modal -->
+    <div id="regenerate-modal" class="content-modal-overlay" style="display: none;">
+        <div class="content-modal-card" style="max-width: 560px;">
+            <h4>✨ Refine &amp; Improve Content</h4>
+            <p>Autumn runs a reflection pass over the existing content — applying your feedback if provided, or autonomously sharpening quality, hooks, and depth.</p>
+
+            <div class="form-group" style="margin-bottom: 14px;">
+                <label style="display: block; margin-bottom: 8px; color: #e2e8f0; font-size: 0.85rem; font-weight: 600;">Target Format(s)</label>
+                <div id="regen-scope-group" class="regen-scope-group">
+                    <label class="regen-scope-pill">
+                        <input type="radio" name="regen_scope" value="blog">
+                        <span>Blog Only</span>
+                    </label>
+                    <label class="regen-scope-pill">
+                        <input type="radio" name="regen_scope" value="carousel">
+                        <span>Carousel Only</span>
+                    </label>
+                    <label class="regen-scope-pill">
+                        <input type="radio" name="regen_scope" value="video">
+                        <span>Video Only</span>
+                    </label>
+                    <label class="regen-scope-pill">
+                        <input type="radio" name="regen_scope" value="all" checked>
+                        <span>All Formats</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 10px;">
+                <label for="regen-feedback-input" style="display: block; margin-bottom: 6px; color: #e2e8f0; font-size: 0.85rem; font-weight: 600;">What would you like changed? <span style="color: #94a3b8; font-weight: 400;">(Optional)</span></label>
+                <textarea id="regen-feedback-input" rows="3" class="text-input regen-textarea" placeholder="e.g., Make the intro punchier, focus more on production cost trade-offs, shorten slide bullets — or leave blank to let Autumn enhance it automatically."></textarea>
+            </div>
+
+            <div class="regen-chips-row" style="margin-bottom: 16px;">
+                <button type="button" class="regen-chip-btn" data-chip="Make it more concise and cut filler.">More concise</button>
+                <button type="button" class="regen-chip-btn" data-chip="Add deeper technical examples and concrete specifics.">Deeper technical detail</button>
+                <button type="button" class="regen-chip-btn" data-chip="Write a stronger, more attention-grabbing opening hook.">Stronger hook</button>
+                <button type="button" class="regen-chip-btn" data-chip="Use simpler, beginner-friendly language.">Simpler language</button>
+            </div>
+
+            <div class="content-modal-actions">
+                <button type="button" id="btn-modal-regen-cancel" class="editor-btn editor-btn-cancel">Cancel</button>
+                <button type="button" id="btn-modal-regen-submit" class="editor-btn editor-btn-save">✨ Refine Content</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create Template from Post Link Modal (2-Step Review Flow) -->
+    <div id="template-from-url-modal" class="content-modal-overlay" style="display: none;">
+        <div class="content-modal-card" style="max-width: 620px; max-height: 90vh; overflow-y: auto;">
+            <h4>✨ Create Template from Post Link</h4>
+            <p>Paste a link to any post you like. Autumn will analyze its structure, writing voice, and visual palette so you can review and save it as a reusable template.</p>
+
+            <!-- Step 1: Extract -->
+            <div id="tpl-step-1">
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label for="tpl-format-select" class="tpl-modal-label">Target Format</label>
+                    <select id="tpl-format-select" class="text-input tpl-dark-input">
+                        <option value="blog">Blog Post Template</option>
+                        <option value="carousel">Carousel Deck Template</option>
+                        <option value="video">Video Script Template</option>
+                    </select>
+                </div>
+
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label for="tpl-url-input" class="tpl-modal-label">Reference Post URL</label>
+                    <input type="url" id="tpl-url-input" class="text-input tpl-dark-input" placeholder="https://example.com/posts/great-article">
+                </div>
+
+                <details class="tpl-fallback-details" style="margin-bottom: 14px;">
+                    <summary style="cursor: pointer; color: #38bdf8; font-size: 0.82rem; font-weight: 600;">Link requires login or is blocked? Paste post text / HTML instead</summary>
+                    <textarea id="tpl-raw-text-input" rows="4" class="text-input regen-textarea" style="margin-top: 8px;" placeholder="Paste the article text, social post copy, or HTML snippet here..."></textarea>
+                </details>
+
+                <div id="tpl-extract-error" class="tpl-error-box" style="display: none;"></div>
+
+                <div class="content-modal-actions">
+                    <button type="button" id="btn-tpl-cancel-1" class="editor-btn editor-btn-cancel">Cancel</button>
+                    <button type="button" id="btn-tpl-analyze" class="editor-btn editor-btn-save">🔍 Analyze Post</button>
+                </div>
+            </div>
+
+            <!-- Step 2: Review & Save -->
+            <div id="tpl-step-2" style="display: none;">
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label for="tpl-review-name" class="tpl-modal-label">Template Name *</label>
+                    <input type="text" id="tpl-review-name" class="text-input tpl-dark-input" placeholder="e.g. Substack Technical Narrative">
+                </div>
+
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label for="tpl-review-base" class="tpl-modal-label">Base Layout Strategy</label>
+                    <select id="tpl-review-base" class="text-input tpl-dark-input"></select>
+                </div>
+
+                <div id="tpl-review-badges" class="preset-summary-chips" style="margin-bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px;"></div>
+
+                <div class="form-group" style="margin-bottom: 12px;">
+                    <label for="tpl-review-body" class="tpl-modal-label">Extracted Style &amp; Structure Blueprint</label>
+                    <textarea id="tpl-review-body" rows="4" class="text-input regen-textarea"></textarea>
+                </div>
+
+                <div id="tpl-theme-swatches-group" class="form-group" style="margin-bottom: 16px;">
+                    <label class="tpl-modal-label" style="margin-bottom: 8px; display: block;">Visual Theme Colors</label>
+                    <div class="tpl-color-grid">
+                        <label class="tpl-color-item">
+                            <span>Canvas</span>
+                            <input type="color" id="tpl-color-bg" value="#FAF8F5">
+                        </label>
+                        <label class="tpl-color-item">
+                            <span>Card</span>
+                            <input type="color" id="tpl-color-card" value="#FFFFFF">
+                        </label>
+                        <label class="tpl-color-item">
+                            <span>Accent</span>
+                            <input type="color" id="tpl-color-accent" value="#0284C7">
+                        </label>
+                        <label class="tpl-color-item">
+                            <span>Text</span>
+                            <input type="color" id="tpl-color-text" value="#1E293B">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="content-modal-actions">
+                    <button type="button" id="btn-tpl-back" class="editor-btn editor-btn-cancel">← Back</button>
+                    <button type="button" id="btn-tpl-save" class="editor-btn editor-btn-save">💾 Save Template</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Manage Custom Templates Modal -->
+    <div id="manage-custom-templates-modal" class="content-modal-overlay" style="display: none;">
+        <div class="content-modal-card" style="max-width: 600px;">
+            <h4>🗂 Manage Templates</h4>
+            <p>View built-in and custom URL-extracted templates across Blog, Carousel, and Video.</p>
+            <div id="manage-custom-templates-list" class="manage-presets-list" style="max-height: 340px; overflow-y: auto; margin-bottom: 16px;"></div>
+            <div class="content-modal-actions">
+                <button type="button" id="btn-modal-tpl-manage-close" class="editor-btn editor-btn-cancel">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Studio Lightbox Zoom & Spec Inspector Modal -->
+    <div id="studio-lightbox-modal" class="content-modal-overlay" style="display: none;">
+        <div class="content-modal-card" style="max-width: 1060px; max-height: 94vh; overflow-y: auto; width: 95%;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; border-bottom: 1px solid #334155; padding-bottom: 10px;">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                        <span id="lightbox-archetype-badge" class="badge" style="background: rgba(200, 90, 50, 0.2); color: #f97316; border: 1px solid rgba(200, 90, 50, 0.4); font-size: 0.74rem; font-weight: 700; text-transform: uppercase;"></span>
+                        <span id="lightbox-category-badge" class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; font-size: 0.74rem;"></span>
+                    </div>
+                    <h3 id="lightbox-title" style="margin: 0; color: #f8fafc; font-size: 1.15rem;"></h3>
+                    <p id="lightbox-caption" style="margin: 3px 0 0 0; color: #94a3b8; font-size: 0.82rem;"></p>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" id="btn-lightbox-download" class="editor-btn editor-btn-save" style="font-size: 0.82rem; padding: 6px 12px;">⬇️ Download PNG</button>
+                    <button type="button" id="btn-lightbox-close" class="editor-btn editor-btn-cancel" style="font-size: 0.82rem; padding: 6px 12px;">✕ Close</button>
+                </div>
+            </div>
+
+            <div style="text-align: center; background: #020617; border-radius: 8px; padding: 14px; border: 1px solid #1e293b; margin-bottom: 14px;">
+                <img id="lightbox-img" src="" alt="Full-res diagram" style="max-width: 100%; height: auto; border-radius: 6px; box-shadow: 0 6px 20px rgba(0,0,0,0.5);">
+            </div>
+
+            <!-- Accordion for JSON Specification -->
+            <details style="background: #0f172a; border: 1px solid #334155; border-radius: 6px; padding: 10px 14px;">
+                <summary style="cursor: pointer; color: #38bdf8; font-size: 0.82rem; font-weight: 600;">Inspect JSON Specification (Autumn Schema)</summary>
+                <div style="margin-top: 10px;">
+                    <div style="display: flex; justify-content: flex-end; margin-bottom: 6px;">
+                        <button type="button" id="btn-copy-lightbox-spec" class="preset-btn" style="font-size: 0.74rem; padding: 2px 8px;">📋 Copy JSON</button>
+                    </div>
+                    <pre id="lightbox-spec-json" style="background: #020617; color: #e2e8f0; padding: 12px; border-radius: 6px; font-size: 0.76rem; overflow-x: auto; max-height: 240px; margin: 0;"></pre>
+                </div>
+            </details>
         </div>
     </div>
 

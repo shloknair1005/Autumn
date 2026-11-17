@@ -11,6 +11,7 @@ from shared.queries_jobs import (
     list_jobs,
 )
 from unittest.mock import MagicMock, patch
+import httpx
 from services.gateway.main import app as gateway_app
 from services.orchestrator.main import app as orchestrator_app
 from services.orchestrator.graph import run_job
@@ -56,11 +57,16 @@ def test_orchestrator_graph_execution():
         source_value="Sample text for orchestrator.",
         options={"formats": ["blog", "carousel"]},
     )
+    import httpx
     ingestion_client = TestClient(ingestion_app)
     blog_client = TestClient(blog_app)
     carousel_client = TestClient(carousel_app)
 
-    def mock_post(url, **kwargs):
+    orig_post = httpx.Client.post
+
+    def mock_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
         if "/ingest" in str(url):
             return ingestion_client.post("/ingest", **kwargs)
         if "/render" in str(url) and ":8103" in str(url):
@@ -77,7 +83,7 @@ def test_orchestrator_graph_execution():
         mock_resp.json.return_value = {"ok": True}
         return mock_resp
 
-    with patch("httpx.Client.post", side_effect=mock_post):
+    with patch.object(httpx.Client, "post", mock_post):
         result = run_job(job["id"])
         assert result["status"] == "complete"
 
@@ -154,7 +160,11 @@ def test_orchestrator_api_run():
     blog_client = TestClient(blog_app)
     carousel_client = TestClient(carousel_app)
 
-    def mock_post(url, **kwargs):
+    orig_post = httpx.Client.post
+
+    def mock_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
         if "/ingest" in str(url):
             return ingestion_client.post("/ingest", **kwargs)
         if "/render" in str(url) and ":8103" in str(url):
@@ -171,7 +181,7 @@ def test_orchestrator_api_run():
         mock_resp.json.return_value = {"ok": True}
         return mock_resp
 
-    with patch("httpx.Client.post", side_effect=mock_post):
+    with patch.object(httpx.Client, "post", mock_post):
         resp = orch_client.post("/run", json={"job_id": job["id"]})
         assert resp.status_code == 200
         assert resp.json()["status"] == "complete"

@@ -90,7 +90,7 @@ def test_html_generator_aspect_ratios_and_elements():
     html_ig = generate_carousel_html(deck, channel="instagram", brand=brand)
     assert "4:5 Ratio" in html_ig
     assert "1080x1350" in html_ig
-    assert "html2canvas" in html_ig
+    assert "html-to-image" in html_ig
     assert "downloadAll()" in html_ig
     assert "DataAstraa" in html_ig
 

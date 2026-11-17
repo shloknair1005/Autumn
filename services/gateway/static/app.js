@@ -7,6 +7,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const sourceTopic = document.getElementById("source-topic");
     const blogTemplateSelect = document.getElementById("blog-template-select");
     const carouselTemplateSelect = document.getElementById("carousel-template-select");
+    const onePagerArchetypeGroup = document.getElementById("one-pager-archetype-group");
+    const onePagerArchetypeSelect = document.getElementById("one-pager-archetype-select");
     const videoTemplateSelect = document.getElementById("video-template-select");
     const jobsTbody = document.getElementById("jobs-tbody");
     const historyCounter = document.getElementById("history-counter");
@@ -36,36 +38,31 @@ document.addEventListener("DOMContentLoaded", () => {
         resultSection.classList.add("hidden");
     });
 
+    window._templatesCache = { blog: [], carousel: [], video: [] };
+
     // Load templates
     async function loadTemplates() {
         try {
-            const blogRes = await fetch("/api/templates/blog");
-            if (blogRes.ok) {
-                const data = await blogRes.json();
-                if (data.templates && data.templates.length > 0) {
-                    blogTemplateSelect.innerHTML = data.templates.map(t => 
-                        `<option value="${t.id}">${t.name}</option>`
-                    ).join("");
-                }
-            }
-
-            const carouselRes = await fetch("/api/templates/carousel");
-            if (carouselRes.ok) {
-                const data = await carouselRes.json();
-                if (data.templates && data.templates.length > 0) {
-                    carouselTemplateSelect.innerHTML = data.templates.map(t => 
-                        `<option value="${t.id}">${t.name}</option>`
-                    ).join("");
-                }
-            }
-
-            const videoRes = await fetch("/api/templates/video");
-            if (videoRes.ok) {
-                const data = await videoRes.json();
-                if (data.templates && data.templates.length > 0) {
-                    videoTemplateSelect.innerHTML = data.templates.map(t => 
-                        `<option value="${t.id}">${t.name}</option>`
-                    ).join("");
+            const formats = [
+                { key: "blog", el: blogTemplateSelect },
+                { key: "carousel", el: carouselTemplateSelect },
+                { key: "video", el: videoTemplateSelect },
+            ];
+            for (const item of formats) {
+                const res = await fetch(`/api/templates/${item.key}`);
+                if (!res.ok) continue;
+                const data = await res.json();
+                const list = data.templates || [];
+                window._templatesCache[item.key] = list;
+                if (item.el && list.length > 0) {
+                    const prevVal = item.el.value;
+                    item.el.innerHTML = list.map(t => {
+                        const label = t.is_custom ? `✨ ${escapeHtml(t.name)} (Custom)` : escapeHtml(t.name);
+                        return `<option value="${escapeHtml(t.id)}">${label}</option>`;
+                    }).join("");
+                    if (prevVal && list.some(t => t.id === prevVal)) {
+                        item.el.value = prevVal;
+                    }
                 }
             }
         } catch (e) {
@@ -73,13 +70,47 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    function updateOnePagerArchetypeVisibility() {
+        if (!onePagerArchetypeGroup || !carouselTemplateSelect) return;
+        if (carouselTemplateSelect.value === "one_pager") {
+            onePagerArchetypeGroup.style.display = "block";
+        } else {
+            onePagerArchetypeGroup.style.display = "none";
+        }
+    }
+    if (carouselTemplateSelect) {
+        carouselTemplateSelect.addEventListener("change", updateOnePagerArchetypeVisibility);
+        updateOnePagerArchetypeVisibility();
+    }
+
     // Fetch and render jobs
+    window._jobsById = {};
+    window._pendingRegen = null;
+
     async function loadJobs() {
         try {
             const res = await fetch("/api/jobs");
             if (!res.ok) return;
             const data = await res.json();
-            renderJobs(data.jobs || []);
+            const jobs = data.jobs || [];
+            window._jobsById = {};
+            jobs.forEach(j => { window._jobsById[j.id] = j; });
+            renderJobs(jobs);
+
+            if (window._pendingRegen) {
+                const pending = window._pendingRegen;
+                const trackedJob = window._jobsById[pending.jobId];
+                if (trackedJob) {
+                    const fmtStatus = trackedJob.format_status || {};
+                    const stillRunning = pending.formats.some(f => fmtStatus[f] === "running");
+                    if (!stillRunning) {
+                        window._pendingRegen = null;
+                        if (window._currentViewingJobId === trackedJob.id && !resultSection.classList.contains("hidden")) {
+                            await viewJobContent(trackedJob.id);
+                        }
+                    }
+                }
+            }
         } catch (err) {
             console.error("Failed to load jobs", err);
         }
@@ -111,16 +142,24 @@ document.addEventListener("DOMContentLoaded", () => {
             const viewBtn = hasCompletedFormat 
                 ? `<button class="btn-action view-btn" data-id="${j.id}">View</button>` 
                 : "";
+            const regenBtn = (hasCompletedFormat || j.status === "error") && j.status !== "running" && j.status !== "queued"
+                ? `<button type="button" class="regen-job-btn" data-id="${j.id}" title="Refine or regenerate content">✨ Refine</button>`
+                : "";
+            const focusTags = j.options?.focus_hashtags || [];
+            const focusTagsHtml = focusTags.length > 0
+                ? `<div class="job-focus-tags">${focusTags.map(t => `<span class="job-focus-pill">#${escapeHtml(t)}</span>`).join("")}</div>`
+                : "";
 
             return `
                 <tr data-id="${j.id}">
                     <td>${dateStr}</td>
                     <td><span class="format-tag">${j.source_kind || "text"}</span></td>
-                    <td title="${escapeHtml(j.source_value)}">${escapeHtml(snippet)}</td>
+                    <td title="${escapeHtml(j.source_value)}">${escapeHtml(snippet)}${focusTagsHtml}</td>
                     <td><span class="status-pill status-${j.status}">${j.status}</span></td>
                     <td><div class="format-tags">${formatHtml}</div></td>
                     <td>
                         ${viewBtn}
+                        ${regenBtn}
                         <button class="btn btn-danger delete-btn" data-id="${j.id}">Delete</button>
                     </td>
                 </tr>
@@ -134,6 +173,330 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     window._activeEditEl = null;
+
+    // ==========================================
+    // Configuration Presets Logic
+    // ==========================================
+    const presetSelect = document.getElementById("preset-select");
+    const btnSaveAsPreset = document.getElementById("btn-save-as-preset");
+    const btnManagePresets = document.getElementById("btn-manage-presets");
+
+    const savePresetModal = document.getElementById("save-preset-modal");
+    const presetModalName = document.getElementById("preset-modal-name");
+    const presetModalDesc = document.getElementById("preset-modal-desc");
+    const presetModalDefault = document.getElementById("preset-modal-default");
+    const presetSummaryChips = document.getElementById("preset-summary-chips");
+    const btnModalPresetCancel = document.getElementById("btn-modal-preset-cancel");
+    const btnModalPresetSave = document.getElementById("btn-modal-preset-save");
+
+    const managePresetsModal = document.getElementById("manage-presets-modal");
+    const managePresetsList = document.getElementById("manage-presets-list");
+    const btnModalManageClose = document.getElementById("btn-modal-manage-close");
+
+    let cachedPresets = [];
+    window._activePresetId = null;
+    window._userHasManuallyChangedConfig = false;
+
+    function getCurrentFormConfig() {
+        const checkedFormats = Array.from(document.querySelectorAll('input[name="format"]:checked')).map(cb => cb.value);
+        const checkedChannels = Array.from(document.querySelectorAll('input[name="target_channel"]:checked')).map(cb => cb.value);
+        const imageMethodRadio = document.querySelector('input[name="image_method"]:checked');
+        const includeInfogToggle = document.getElementById("include-infographics-toggle");
+
+        return {
+            formats: checkedFormats.length > 0 ? checkedFormats : ["blog", "carousel", "video"],
+            templates: {
+                blog: blogTemplateSelect?.value || "classic",
+                carousel: carouselTemplateSelect?.value || "classic",
+                video: videoTemplateSelect?.value || "explainer"
+            },
+            target_channels: checkedChannels.length > 0 ? checkedChannels : ["instagram", "linkedin"],
+            image_method: imageMethodRadio ? imageMethodRadio.value : "code_rendered",
+            include_infographics: includeInfogToggle ? includeInfogToggle.checked : true,
+            infographic_count: document.getElementById("infographic-count-select")?.value || "auto",
+            one_pager_archetype: onePagerArchetypeSelect?.value || "auto"
+        };
+    }
+
+    async function loadPresets() {
+        try {
+            const res = await fetch("/api/presets");
+            if (!res.ok) return;
+            const data = await res.json();
+            cachedPresets = data.presets || [];
+
+            if (presetSelect) {
+                let optionsHtml = '<option value="">-- Custom Configuration --</option>';
+                cachedPresets.forEach(p => {
+                    const defTag = p.is_default ? " ★ (Default)" : "";
+                    optionsHtml += `<option value="${p.id}">${escapeHtml(p.name)}${defTag}</option>`;
+                });
+                presetSelect.innerHTML = optionsHtml;
+
+                if (window._activePresetId && cachedPresets.some(p => p.id === window._activePresetId)) {
+                    presetSelect.value = window._activePresetId;
+                } else if (!window._userHasManuallyChangedConfig) {
+                    const defaultPreset = cachedPresets.find(p => p.is_default);
+                    if (defaultPreset) {
+                        presetSelect.value = defaultPreset.id;
+                        applyPreset(defaultPreset, false);
+                    }
+                }
+            }
+        } catch (err) {
+            console.error("Failed to load presets", err);
+        }
+    }
+
+    function applyPreset(preset, markActive = true) {
+        if (!preset) return;
+        if (markActive) window._activePresetId = preset.id;
+
+        // 1. Formats
+        const presetFormats = preset.formats || ["blog", "carousel", "video"];
+        document.querySelectorAll('input[name="format"]').forEach(cb => {
+            cb.checked = presetFormats.includes(cb.value);
+        });
+
+        // 2. Templates
+        if (preset.templates) {
+            if (preset.templates.blog && blogTemplateSelect) blogTemplateSelect.value = preset.templates.blog;
+            if (preset.templates.carousel && carouselTemplateSelect) carouselTemplateSelect.value = preset.templates.carousel;
+            if (preset.templates.video && videoTemplateSelect) videoTemplateSelect.value = preset.templates.video;
+        }
+
+        // 3. Channels
+        const presetChannels = preset.target_channels || ["instagram", "linkedin"];
+        document.querySelectorAll('input[name="target_channel"]').forEach(cb => {
+            cb.checked = presetChannels.includes(cb.value);
+        });
+
+        // 4. Image method
+        if (preset.image_method) {
+            const radio = document.querySelector(`input[name="image_method"][value="${preset.image_method}"]`);
+            if (radio) radio.checked = true;
+        }
+
+        // 5. Infographics
+        const includeInfogToggle = document.getElementById("include-infographics-toggle");
+        const infogCountContainer = document.getElementById("infographic-count-container");
+        const infogCountSelect = document.getElementById("infographic-count-select");
+        if (includeInfogToggle && preset.include_infographics !== undefined) {
+            includeInfogToggle.checked = Boolean(preset.include_infographics);
+            if (infogCountContainer) {
+                infogCountContainer.style.display = includeInfogToggle.checked ? "flex" : "none";
+            }
+        }
+        if (infogCountSelect && preset.infographic_count) {
+            infogCountSelect.value = preset.infographic_count;
+        }
+
+        // Visual feedback flash
+        const bar = document.querySelector(".preset-bar-card");
+        if (bar) {
+            bar.style.borderColor = "#0284c7";
+            setTimeout(() => { bar.style.borderColor = "#1e293b"; }, 800);
+        }
+    }
+
+    if (presetSelect) {
+        presetSelect.addEventListener("change", () => {
+            window._userHasManuallyChangedConfig = true;
+            const pId = presetSelect.value;
+            if (!pId) {
+                window._activePresetId = null;
+                return;
+            }
+            const preset = cachedPresets.find(p => p.id === pId);
+            if (preset) {
+                applyPreset(preset, true);
+            }
+        });
+    }
+
+    if (btnSaveAsPreset) {
+        btnSaveAsPreset.addEventListener("click", () => {
+            const cfg = getCurrentFormConfig();
+            presetModalName.value = "";
+            presetModalDesc.value = "";
+            presetModalDefault.checked = false;
+
+            if (presetSummaryChips) {
+                presetSummaryChips.innerHTML = `
+                    <span class="preset-chip">Formats: ${cfg.formats.join(", ")}</span>
+                    <span class="preset-chip">Blog: ${cfg.templates.blog}</span>
+                    <span class="preset-chip">Carousel: ${cfg.templates.carousel}</span>
+                    <span class="preset-chip">Channels: ${cfg.target_channels.join(", ")}</span>
+                    <span class="preset-chip">${cfg.image_method === "ai" ? "AI Graphics" : "Code Rendered"}</span>
+                    <span class="preset-chip">Infographics: ${cfg.include_infographics ? `ON (${cfg.infographic_count || "auto"})` : "OFF"}</span>
+                `;
+            }
+
+            savePresetModal.style.display = "flex";
+            presetModalName.focus();
+        });
+    }
+
+    if (btnModalPresetCancel) {
+        btnModalPresetCancel.addEventListener("click", () => {
+            savePresetModal.style.display = "none";
+        });
+    }
+
+    if (btnModalPresetSave) {
+        btnModalPresetSave.addEventListener("click", async () => {
+            const name = presetModalName.value.trim();
+            if (!name) {
+                alert("Please enter a preset name.");
+                return;
+            }
+
+            const cfg = getCurrentFormConfig();
+            const payload = {
+                name: name,
+                description: presetModalDesc.value.trim(),
+                is_default: presetModalDefault.checked,
+                formats: cfg.formats,
+                templates: cfg.templates,
+                target_channels: cfg.target_channels,
+                image_method: cfg.image_method,
+                include_infographics: cfg.include_infographics,
+                infographic_count: cfg.infographic_count || "auto"
+            };
+
+            btnModalPresetSave.disabled = true;
+            btnModalPresetSave.innerText = "Saving...";
+
+            try {
+                const res = await fetch("/api/presets", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload)
+                });
+
+                if (res.ok) {
+                    const newPreset = await res.json();
+                    savePresetModal.style.display = "none";
+                    window._activePresetId = newPreset.id;
+                    await loadPresets();
+                    if (presetSelect) presetSelect.value = newPreset.id;
+                    alert(`Preset "${newPreset.name}" saved successfully!`);
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    alert(`Failed to save preset: ${err.detail || "Server error"}`);
+                }
+            } catch (err) {
+                console.error("Save preset error", err);
+                alert("Network error saving preset.");
+            } finally {
+                btnModalPresetSave.disabled = false;
+                btnModalPresetSave.innerText = "Save Preset";
+            }
+        });
+    }
+
+    const mainInfogToggle = document.getElementById("include-infographics-toggle");
+    const mainInfogContainer = document.getElementById("infographic-count-container");
+    if (mainInfogToggle && mainInfogContainer) {
+        mainInfogToggle.addEventListener("change", () => {
+            mainInfogContainer.style.display = mainInfogToggle.checked ? "flex" : "none";
+        });
+    }
+
+    if (btnManagePresets) {
+        btnManagePresets.addEventListener("click", () => {
+            renderManagePresetsList();
+            managePresetsModal.style.display = "flex";
+        });
+    }
+
+    if (btnModalManageClose) {
+        btnModalManageClose.addEventListener("click", () => {
+            managePresetsModal.style.display = "none";
+        });
+    }
+
+    function renderManagePresetsList() {
+        if (!managePresetsList) return;
+        if (!cachedPresets || cachedPresets.length === 0) {
+            managePresetsList.innerHTML = '<div style="color: #94a3b8; font-size: 0.85rem; padding: 12px;">No saved presets found.</div>';
+            return;
+        }
+
+        managePresetsList.innerHTML = cachedPresets.map(p => {
+            const defBadge = p.is_default ? '<span class="default-preset-badge">Default</span>' : '';
+            const defBtn = p.is_default ? '' : `<button type="button" class="btn-preset-default" data-preset-id="${p.id}">Make Default</button>`;
+            const formatsList = (p.formats || []).join(", ");
+            const channelsList = (p.target_channels || []).join(", ");
+
+            return `
+                <div class="manage-preset-item" data-preset-id="${p.id}">
+                    <div class="manage-preset-info">
+                        <div class="manage-preset-title">
+                            <span>${escapeHtml(p.name)}</span>
+                            ${defBadge}
+                        </div>
+                        ${p.description ? `<div class="manage-preset-desc">${escapeHtml(p.description)}</div>` : ''}
+                        <div class="manage-preset-meta">
+                            Formats: <strong>${escapeHtml(formatsList)}</strong> | Channels: <strong>${escapeHtml(channelsList)}</strong> | Graphics: <strong>${p.image_method === "ai" ? "AI" : "Code"}</strong>
+                        </div>
+                    </div>
+                    <div class="manage-preset-actions">
+                        ${defBtn}
+                        <button type="button" class="btn-preset-delete" data-preset-id="${p.id}" data-preset-name="${escapeHtml(p.name)}">Delete</button>
+                    </div>
+                </div>
+            `;
+        }).join("");
+    }
+
+    if (managePresetsList) {
+        managePresetsList.addEventListener("click", async (e) => {
+            const defBtn = e.target.closest(".btn-preset-default");
+            if (defBtn) {
+                const presetId = defBtn.getAttribute("data-preset-id");
+                defBtn.disabled = true;
+                defBtn.innerText = "...";
+                try {
+                    const res = await fetch(`/api/presets/${presetId}/default`, { method: "POST" });
+                    if (res.ok) {
+                        await loadPresets();
+                        renderManagePresetsList();
+                    } else {
+                        const err = await res.json().catch(() => ({}));
+                        alert(`Failed to set default: ${err.detail || "Server error"}`);
+                    }
+                } catch (err) {
+                    alert("Network error.");
+                }
+                return;
+            }
+
+            const delBtn = e.target.closest(".btn-preset-delete");
+            if (delBtn) {
+                const presetId = delBtn.getAttribute("data-preset-id");
+                const presetName = delBtn.getAttribute("data-preset-name") || "this preset";
+                if (!confirm(`Are you sure you want to delete the preset "${presetName}"?`)) return;
+
+                delBtn.disabled = true;
+                delBtn.innerText = "...";
+                try {
+                    const res = await fetch(`/api/presets/${presetId}`, { method: "DELETE" });
+                    if (res.ok) {
+                        if (window._activePresetId === presetId) window._activePresetId = null;
+                        await loadPresets();
+                        renderManagePresetsList();
+                    } else {
+                        const err = await res.json().catch(() => ({}));
+                        alert(`Failed to delete preset: ${err.detail || "Server error"}`);
+                    }
+                } catch (err) {
+                    alert("Network error.");
+                }
+                return;
+            }
+        });
+    }
 
     function promptRerenderConfirmation() {
         return new Promise((resolve) => {
@@ -251,15 +614,71 @@ document.addEventListener("DOMContentLoaded", () => {
     async function viewJobContent(jobId) {
         window._currentViewingJobId = jobId;
         try {
-            const res = await fetch(`/api/content/${jobId}`);
+            const [res, regenRes] = await Promise.all([
+                fetch(`/api/content/${jobId}`),
+                fetch(`/api/jobs/${jobId}/regenerations`).catch(() => null),
+            ]);
             if (!res.ok) return;
             const data = await res.json();
             const items = data.items || [];
 
+            let latestRegenEvent = null;
+            if (regenRes && regenRes.ok) {
+                const rData = await regenRes.json().catch(() => ({}));
+                const events = rData.events || [];
+                if (events.length > 0) latestRegenEvent = events[0];
+            }
+
+            const topBanners = [];
+            const jobObj = window._jobsById?.[jobId];
+            const focusPlan = jobObj?.options?.focus_plan;
+            const focusTags = jobObj?.options?.focus_hashtags || [];
+            if (focusPlan && Array.isArray(focusPlan.clusters) && focusPlan.clusters.length > 0) {
+                const pills = focusPlan.clusters.map(c => {
+                    const tagList = (c.hashtags || []).map(t => `#${t}`).join(", ");
+                    return `<span class="focus-lens-pill">${escapeHtml(c.theme)} (${escapeHtml(tagList)}) • ${c.weight_pct}%</span>`;
+                }).join("");
+                topBanners.push(`
+                    <div class="focus-lens-card">
+                        <strong>🎯 Focus Lens Breakdown</strong>
+                        <div class="focus-lens-pills">${pills}</div>
+                    </div>
+                `);
+            } else if (focusTags.length > 0) {
+                const pills = focusTags.map(t => `<span class="focus-lens-pill">#${escapeHtml(t)}</span>`).join("");
+                topBanners.push(`
+                    <div class="focus-lens-card">
+                        <strong>🎯 Focus Hashtags</strong>
+                        <div class="focus-lens-pills">${pills}</div>
+                    </div>
+                `);
+            }
+            if (window._pendingRegen && window._pendingRegen.jobId === jobId) {
+                topBanners.push(`
+                    <div class="regen-banner">
+                        <span>⏳ Refining <strong>${escapeHtml(window._pendingRegen.formats.join(", "))}</strong> using reflection loop... This view will refresh automatically when finished.</span>
+                    </div>
+                `);
+            } else if (latestRegenEvent && latestRegenEvent.reflection_notes && Object.keys(latestRegenEvent.reflection_notes).length > 0) {
+                const notesList = Object.entries(latestRegenEvent.reflection_notes)
+                    .map(([fmt, note]) => `<li><strong>${escapeHtml(fmt.toUpperCase())}:</strong> ${escapeHtml(note)}</li>`)
+                    .join("");
+                const fbLine = latestRegenEvent.feedback
+                    ? `<div style="margin-bottom: 4px; color: #5b21b6;"><em>Your feedback: "${escapeHtml(latestRegenEvent.feedback)}"</em></div>`
+                    : "";
+                topBanners.push(`
+                    <div class="reflection-notes-card">
+                        <strong>✨ Latest Reflection &amp; Refinement Summary</strong>
+                        ${fbLine}
+                        <ul>${notesList}</ul>
+                    </div>
+                `);
+            }
+
             if (items.length === 0) {
-                resultBody.innerHTML = "<p>No generated content available for this job yet.</p>";
+                resultBody.innerHTML = topBanners.join("") + "<p>No generated content available for this job yet.</p>";
             } else {
-                let htmlParts = [];
+                let htmlParts = [...topBanners];
                 for (const item of items) {
                     let filesHtml = "";
                     let previewContent = "";
@@ -349,8 +768,9 @@ document.addEventListener("DOMContentLoaded", () => {
                                         <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                                             <button type="button" class="edit-content-btn btn-edit-carousel" data-job-id="${jobId}" data-channel="${k}">✏️ Edit Deck</button>
                                             ${ch.htmlUrl ? `<a href="${ch.htmlUrl}" target="_blank" class="download-channel-btn">Open Interactive Deck ↗</a>` : ''}
-                                            ${ch.slides.length > 0 ? `<button type="button" class="download-channel-btn btn-download-deck" data-slides="${slideUrlsJson}">Download All Slides (${ch.slides.length} PNG) ↓</button>` : ''}
+                                            ${ch.slides.length > 0 || ch.htmlUrl ? `<button type="button" class="download-channel-btn btn-download-deck" data-slides="${slideUrlsJson}">Download All Slides (${ch.slides.length || 'All'} PNG) ↓</button>` : ''}
                                             <button type="button" class="download-channel-btn btn-sync-carousel-images" data-job-id="${jobId}" data-channel="${k}" title="Re-render PNG slide images to match latest deck edits">⚡ Sync PNG Images</button>
+                                            <button type="button" class="download-channel-btn btn-export-loop-video" data-job-id="${jobId}" data-channel="${k}" title="Export 6-second seamless looping MP4 reel for Instagram, LinkedIn, and X">🎬 Export Video Reel (6s MP4)</button>
                                         </div>
                                     </div>
 
@@ -364,7 +784,10 @@ document.addEventListener("DOMContentLoaded", () => {
                                         <div class="carousel-preview-gallery">
                                             ${ch.slides.map((s, sIdx) => `
                                                 <div class="carousel-slide-thumb">
-                                                    <span class="slide-thumb-label">Slide ${sIdx + 1}</span>
+                                                    <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; margin-bottom: 4px;">
+                                                        <span class="slide-thumb-label">Slide ${sIdx + 1}</span>
+                                                        <a href="${s.url}" download="${s.name}" class="download-slide-btn-link" title="Download Slide ${sIdx + 1} PNG" style="font-size: 0.72rem; color: #38bdf8; text-decoration: none; font-weight: 600;">↓ PNG</a>
+                                                    </div>
                                                     <a href="${s.url}" target="_blank" title="Click to view full resolution">
                                                         <img src="${s.url}" alt="${escapeHtml(s.name)}" class="slide-preview-img" loading="lazy">
                                                     </a>
@@ -380,8 +803,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
                         htmlParts.push(`
                             <div class="result-card">
-                                <h3>${escapeHtml(item.title || "CAROUSEL")}</h3>
-                                <p class="subtitle">Format: ${item.format} | Template: ${item.template}</p>
+                                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+                                    <div>
+                                        <h3>${escapeHtml(item.title || "CAROUSEL")}</h3>
+                                        <p class="subtitle">Format: ${item.format} | Template: ${item.template}</p>
+                                    </div>
+                                    <button type="button" class="edit-content-btn btn-regen-format" data-job-id="${jobId}" data-format="carousel">✨ Refine Carousel</button>
+                                </div>
                                 ${channelTabsHtml}
                                 ${channelPanelsHtml}
                             </div>
@@ -526,6 +954,7 @@ document.addEventListener("DOMContentLoaded", () => {
                         const actionsHtml = `
                             <div class="blog-actions-bar">
                                 <button type="button" class="edit-content-btn btn-edit-blog" data-job-id="${jobId}">✏️ Edit Article</button>
+                                <button type="button" class="edit-content-btn btn-regen-format" data-job-id="${jobId}" data-format="blog">✨ Refine Blog</button>
                                 ${htmlUrl ? `<a href="${htmlUrl}" target="_blank" class="download-channel-btn primary-btn">Open Full Article ↗</a>` : ""}
                                 ${mdUrl ? `<a href="${mdUrl}" download="blog.md" class="download-channel-btn">Download Markdown (.md) ↓</a>` : ""}
                                 ${htmlUrl ? `<a href="${htmlUrl}" download="blog.html" class="download-channel-btn">Download HTML (.html) ↓</a>` : ""}
@@ -634,10 +1063,16 @@ document.addEventListener("DOMContentLoaded", () => {
                         }
                     }
 
+                    const formatLabel = item.format === "video" ? "Video" : item.format.charAt(0).toUpperCase() + item.format.slice(1);
                     htmlParts.push(`
                         <div class="result-card">
-                            <h3>${escapeHtml(item.title || item.format.toUpperCase())}</h3>
-                            <p class="subtitle">Format: ${item.format} | Template: ${item.template}</p>
+                            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+                                <div>
+                                    <h3>${escapeHtml(item.title || item.format.toUpperCase())}</h3>
+                                    <p class="subtitle">Format: ${item.format} | Template: ${item.template}</p>
+                                </div>
+                                <button type="button" class="edit-content-btn btn-regen-format" data-job-id="${jobId}" data-format="${escapeHtml(item.format)}">✨ Refine ${escapeHtml(formatLabel)}</button>
+                            </div>
                             ${previewImageHtml}
                             ${previewContent ? `<div class="result-content-preview">${escapeHtml(previewContent)}</div>` : ""}
                             <div class="result-links">${filesHtml}</div>
@@ -655,8 +1090,423 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
+    // ==========================================
+    // Create Template from Post Link (2-Step Review Flow)
+    // ==========================================
+    const btnOpenTplUrlModal = document.getElementById("btn-open-template-url-modal");
+    const btnManageCustomTpls = document.getElementById("btn-manage-custom-templates");
+    const tplUrlModal = document.getElementById("template-from-url-modal");
+    const tplStep1 = document.getElementById("tpl-step-1");
+    const tplStep2 = document.getElementById("tpl-step-2");
+    const tplFormatSelect = document.getElementById("tpl-format-select");
+    const tplUrlInput = document.getElementById("tpl-url-input");
+    const tplRawTextInput = document.getElementById("tpl-raw-text-input");
+    const tplExtractError = document.getElementById("tpl-extract-error");
+    const btnTplCancel1 = document.getElementById("btn-tpl-cancel-1");
+    const btnTplAnalyze = document.getElementById("btn-tpl-analyze");
+    const tplReviewName = document.getElementById("tpl-review-name");
+    const tplReviewBase = document.getElementById("tpl-review-base");
+    const tplReviewBadges = document.getElementById("tpl-review-badges");
+    const tplReviewBody = document.getElementById("tpl-review-body");
+    const tplThemeSwatchesGroup = document.getElementById("tpl-theme-swatches-group");
+    const tplColorBg = document.getElementById("tpl-color-bg");
+    const tplColorCard = document.getElementById("tpl-color-card");
+    const tplColorAccent = document.getElementById("tpl-color-accent");
+    const tplColorText = document.getElementById("tpl-color-text");
+    const btnTplBack = document.getElementById("btn-tpl-back");
+    const btnTplSave = document.getElementById("btn-tpl-save");
+
+    const manageCustomTplsModal = document.getElementById("manage-custom-templates-modal");
+    const manageCustomTplsList = document.getElementById("manage-custom-templates-list");
+    const btnModalTplManageClose = document.getElementById("btn-modal-tpl-manage-close");
+
+    let _extractedTemplatePreview = null;
+
+    const BASE_STRATEGY_OPTIONS = {
+        blog: [
+            { id: "classic", label: "Classic Architectural Essay" },
+            { id: "how_to", label: "How-To Guide" },
+            { id: "listicle", label: "Listicle" }
+        ],
+        carousel: [
+            { id: "classic", label: "Classic Carousel" },
+            { id: "listicle", label: "Numbered List" },
+            { id: "story", label: "Story Arc" }
+        ],
+        video: [
+            { id: "explainer", label: "Explainer Video" },
+            { id: "tips", label: "Numbered Tips Video" },
+            { id: "story", label: "Story Video" }
+        ]
+    };
+
+    function resetTemplateModalToStep1() {
+        if (tplStep1) tplStep1.style.display = "block";
+        if (tplStep2) tplStep2.style.display = "none";
+        if (tplExtractError) {
+            tplExtractError.style.display = "none";
+            tplExtractError.textContent = "";
+        }
+        _extractedTemplatePreview = null;
+    }
+
+    if (btnOpenTplUrlModal && tplUrlModal) {
+        btnOpenTplUrlModal.addEventListener("click", () => {
+            if (tplUrlInput) tplUrlInput.value = "";
+            if (tplRawTextInput) tplRawTextInput.value = "";
+            resetTemplateModalToStep1();
+            tplUrlModal.style.display = "flex";
+            if (tplUrlInput) tplUrlInput.focus();
+        });
+    }
+
+    if (btnTplCancel1 && tplUrlModal) {
+        btnTplCancel1.addEventListener("click", () => {
+            tplUrlModal.style.display = "none";
+        });
+    }
+
+    if (btnTplBack) {
+        btnTplBack.addEventListener("click", () => {
+            if (tplStep1) tplStep1.style.display = "block";
+            if (tplStep2) tplStep2.style.display = "none";
+        });
+    }
+
+    if (btnTplAnalyze) {
+        btnTplAnalyze.addEventListener("click", async () => {
+            const fmt = tplFormatSelect?.value || "blog";
+            const url = tplUrlInput?.value.trim() || "";
+            const rawText = tplRawTextInput?.value.trim() || "";
+
+            if (!url && !rawText) {
+                if (tplExtractError) {
+                    tplExtractError.textContent = "Please enter a reference post URL or paste post text in the fallback section.";
+                    tplExtractError.style.display = "block";
+                }
+                return;
+            }
+
+            if (tplExtractError) tplExtractError.style.display = "none";
+            btnTplAnalyze.disabled = true;
+            btnTplAnalyze.innerText = "⏳ Analyzing Post...";
+
+            try {
+                const res = await fetch("/api/templates/extract", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ format: fmt, url: url || null, raw_text: rawText || null })
+                });
+
+                if (res.ok) {
+                    const preview = await res.json();
+                    _extractedTemplatePreview = preview;
+
+                    if (tplReviewName) tplReviewName.value = preview.suggested_name || "";
+                    if (tplReviewBody) tplReviewBody.value = preview.body || "";
+
+                    if (tplReviewBase) {
+                        const opts = BASE_STRATEGY_OPTIONS[fmt] || BASE_STRATEGY_OPTIONS.blog;
+                        tplReviewBase.innerHTML = opts.map(o => `<option value="${o.id}">${o.label}</option>`).join("");
+                        tplReviewBase.value = preview.base_template_id || opts[0].id;
+                    }
+
+                    const spec = preview.structure_spec || {};
+                    if (tplReviewBadges) {
+                        const badges = [
+                            spec.tone ? `Tone: ${spec.tone}` : "",
+                            spec.hook_style ? `Hook: ${spec.hook_style}` : "",
+                            spec.section_count ? `Sections/Slides: ~${spec.section_count}` : "",
+                            spec.uses_code ? "Includes Code" : "",
+                            spec.uses_tables ? "Includes Tables" : ""
+                        ].filter(Boolean);
+                        tplReviewBadges.innerHTML = badges.map(b => `<span class="preset-chip">${escapeHtml(b)}</span>`).join("");
+                    }
+
+                    const theme = preview.theme_config || {};
+                    if (tplThemeSwatchesGroup) {
+                        tplThemeSwatchesGroup.style.display = fmt === "video" ? "none" : "block";
+                    }
+                    if (tplColorBg && theme.bg_color) tplColorBg.value = theme.bg_color;
+                    if (tplColorCard && theme.card_color) tplColorCard.value = theme.card_color;
+                    if (tplColorAccent && theme.accent_color) tplColorAccent.value = theme.accent_color;
+                    if (tplColorText && theme.text_color) tplColorText.value = theme.text_color;
+
+                    if (tplStep1) tplStep1.style.display = "none";
+                    if (tplStep2) tplStep2.style.display = "block";
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    if (tplExtractError) {
+                        tplExtractError.textContent = err.detail || "Could not analyze this link. Try pasting the post text in the fallback section.";
+                        tplExtractError.style.display = "block";
+                    }
+                }
+            } catch (err) {
+                if (tplExtractError) {
+                    tplExtractError.textContent = "Network error analyzing post.";
+                    tplExtractError.style.display = "block";
+                }
+            } finally {
+                btnTplAnalyze.disabled = false;
+                btnTplAnalyze.innerText = "🔍 Analyze Post";
+            }
+        });
+    }
+
+    if (btnTplSave) {
+        btnTplSave.addEventListener("click", async () => {
+            if (!_extractedTemplatePreview) return;
+            const fmt = _extractedTemplatePreview.format || tplFormatSelect?.value || "blog";
+            const name = tplReviewName?.value.trim() || "";
+            const body = tplReviewBody?.value.trim() || "";
+            const baseId = tplReviewBase?.value || _extractedTemplatePreview.base_template_id;
+
+            if (!name || name.length < 2) {
+                alert("Please enter a template name (at least 2 characters).");
+                return;
+            }
+            if (!body || body.length < 10) {
+                alert("Please provide style & structure instructions (at least 10 characters).");
+                return;
+            }
+
+            const themeConfig = {
+                ...(_extractedTemplatePreview.theme_config || {}),
+                bg_color: tplColorBg?.value || "#FAF8F5",
+                card_color: tplColorCard?.value || "#FFFFFF",
+                accent_color: tplColorAccent?.value || "#0284C7",
+                text_color: tplColorText?.value || "#1E293B"
+            };
+
+            btnTplSave.disabled = true;
+            btnTplSave.innerText = "Saving...";
+
+            try {
+                const res = await fetch("/api/templates", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        format: fmt,
+                        name: name,
+                        body: body,
+                        base_template_id: baseId,
+                        source_url: _extractedTemplatePreview.source_url || "",
+                        structure_spec: _extractedTemplatePreview.structure_spec || {},
+                        theme_config: themeConfig
+                    })
+                });
+
+                if (res.ok) {
+                    const saved = await res.json();
+                    await loadTemplates();
+                    if (fmt === "blog" && blogTemplateSelect) blogTemplateSelect.value = saved.id;
+                    if (fmt === "carousel" && carouselTemplateSelect) carouselTemplateSelect.value = saved.id;
+                    if (fmt === "video" && videoTemplateSelect) videoTemplateSelect.value = saved.id;
+                    tplUrlModal.style.display = "none";
+                    alert(`Custom ${fmt} template "${saved.name}" saved and selected!`);
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    alert(`Failed to save template: ${err.detail || "Server error"}`);
+                }
+            } catch (err) {
+                alert("Network error saving template.");
+            } finally {
+                btnTplSave.disabled = false;
+                btnTplSave.innerText = "💾 Save Template";
+            }
+        });
+    }
+
+    function renderManageTemplatesList() {
+        if (!manageCustomTplsList) return;
+        const allItems = [
+            ...(window._templatesCache?.blog || []),
+            ...(window._templatesCache?.carousel || []),
+            ...(window._templatesCache?.video || []),
+        ];
+        if (allItems.length === 0) {
+            manageCustomTplsList.innerHTML = '<div style="color: #94a3b8; font-size: 0.85rem; padding: 12px;">No templates found.</div>';
+            return;
+        }
+        manageCustomTplsList.innerHTML = allItems.map(t => {
+            const badge = t.is_custom
+                ? '<span class="default-preset-badge" style="background: rgba(2,132,199,0.2); border-color: rgba(56,189,248,0.45); color: #38bdf8;">Custom</span>'
+                : '<span class="default-preset-badge" style="background: rgba(148,163,184,0.15); border-color: rgba(148,163,184,0.3); color: #94a3b8;">Built-in</span>';
+            const delBtn = t.is_custom
+                ? `<button type="button" class="btn-preset-delete btn-delete-custom-tpl" data-tpl-id="${escapeHtml(t.id)}" data-tpl-format="${escapeHtml(t.format)}" data-tpl-name="${escapeHtml(t.name)}">Delete</button>`
+                : "";
+            const srcLine = t.source_url ? `<div class="manage-preset-meta">Source: ${escapeHtml(t.source_url)}</div>` : "";
+            return `
+                <div class="manage-preset-item">
+                    <div class="manage-preset-info">
+                        <div class="manage-preset-title">
+                            <span>[${escapeHtml(t.format.toUpperCase())}] ${escapeHtml(t.name)}</span>
+                            ${badge}
+                        </div>
+                        <div class="manage-preset-desc">${escapeHtml((t.body || "").slice(0, 120))}${(t.body || "").length > 120 ? "..." : ""}</div>
+                        ${srcLine}
+                    </div>
+                    <div class="manage-preset-actions">${delBtn}</div>
+                </div>
+            `;
+        }).join("");
+    }
+
+    if (btnManageCustomTpls && manageCustomTplsModal) {
+        btnManageCustomTpls.addEventListener("click", async () => {
+            await loadTemplates();
+            renderManageTemplatesList();
+            manageCustomTplsModal.style.display = "flex";
+        });
+    }
+
+    if (btnModalTplManageClose && manageCustomTplsModal) {
+        btnModalTplManageClose.addEventListener("click", () => {
+            manageCustomTplsModal.style.display = "none";
+        });
+    }
+
+    if (manageCustomTplsList) {
+        manageCustomTplsList.addEventListener("click", async (e) => {
+            const delBtn = e.target.closest(".btn-delete-custom-tpl");
+            if (!delBtn) return;
+            const tid = delBtn.getAttribute("data-tpl-id");
+            const fmt = delBtn.getAttribute("data-tpl-format");
+            const tname = delBtn.getAttribute("data-tpl-name") || "this template";
+            if (!confirm(`Delete custom template "${tname}"?`)) return;
+
+            delBtn.disabled = true;
+            try {
+                const res = await fetch(`/api/templates/${fmt}/${tid}`, { method: "DELETE" });
+                if (res.ok) {
+                    await loadTemplates();
+                    renderManageTemplatesList();
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    alert(`Delete failed: ${err.detail || "Server error"}`);
+                }
+            } catch (err) {
+                alert("Network error deleting template.");
+            }
+        });
+    }
+
+    // ==========================================
+    // Reflection & Selective Regeneration Modal
+    // ==========================================
+    const regenerateModal = document.getElementById("regenerate-modal");
+    const regenFeedbackInput = document.getElementById("regen-feedback-input");
+    const btnRegenAllResult = document.getElementById("btn-regen-all-result");
+    const btnModalRegenCancel = document.getElementById("btn-modal-regen-cancel");
+    const btnModalRegenSubmit = document.getElementById("btn-modal-regen-submit");
+    let _regenModalJobId = null;
+
+    function openRegenerateModal(jobId, defaultScope = "all") {
+        if (!regenerateModal || !jobId) return;
+        _regenModalJobId = jobId;
+        if (regenFeedbackInput) regenFeedbackInput.value = "";
+
+        const job = window._jobsById?.[jobId];
+        const configuredFormats = job?.options?.formats || ["blog", "carousel", "video"];
+
+        document.querySelectorAll('input[name="regen_scope"]').forEach(radio => {
+            if (radio.value === "all") {
+                radio.disabled = false;
+            } else {
+                radio.disabled = !configuredFormats.includes(radio.value);
+            }
+            radio.checked = radio.value === defaultScope && !radio.disabled;
+        });
+
+        const anyChecked = document.querySelector('input[name="regen_scope"]:checked');
+        if (!anyChecked) {
+            const allRadio = document.querySelector('input[name="regen_scope"][value="all"]');
+            if (allRadio) allRadio.checked = true;
+        }
+
+        regenerateModal.style.display = "flex";
+        if (regenFeedbackInput) regenFeedbackInput.focus();
+    }
+
+    if (btnRegenAllResult) {
+        btnRegenAllResult.addEventListener("click", () => {
+            if (window._currentViewingJobId) {
+                openRegenerateModal(window._currentViewingJobId, "all");
+            }
+        });
+    }
+
+    if (btnModalRegenCancel && regenerateModal) {
+        btnModalRegenCancel.addEventListener("click", () => {
+            regenerateModal.style.display = "none";
+        });
+    }
+
+    document.querySelectorAll(".regen-chip-btn").forEach(chip => {
+        chip.addEventListener("click", () => {
+            if (!regenFeedbackInput) return;
+            const snippet = chip.getAttribute("data-chip") || "";
+            const current = regenFeedbackInput.value.trim();
+            regenFeedbackInput.value = current ? `${current} ${snippet}` : snippet;
+            regenFeedbackInput.focus();
+        });
+    });
+
+    if (btnModalRegenSubmit) {
+        btnModalRegenSubmit.addEventListener("click", async () => {
+            if (!_regenModalJobId) return;
+            const selectedScope = document.querySelector('input[name="regen_scope"]:checked')?.value || "all";
+            const feedback = regenFeedbackInput ? regenFeedbackInput.value.trim() : "";
+
+            btnModalRegenSubmit.disabled = true;
+            btnModalRegenSubmit.innerText = "Starting Refinement...";
+
+            try {
+                const res = await fetch(`/api/jobs/${_regenModalJobId}/regenerate`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        formats: [selectedScope],
+                        feedback: feedback || null,
+                    }),
+                });
+
+                if (res.ok) {
+                    const data = await res.json();
+                    const jobId = _regenModalJobId;
+                    window._pendingRegen = {
+                        jobId: jobId,
+                        formats: data.regenerating_formats || (selectedScope === "all" ? ["blog", "carousel", "video"] : [selectedScope]),
+                    };
+                    regenerateModal.style.display = "none";
+                    await loadJobs();
+                    if (window._currentViewingJobId === jobId && !resultSection.classList.contains("hidden")) {
+                        await viewJobContent(jobId);
+                    }
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    alert(`Failed to start refinement: ${err.detail || res.statusText}`);
+                }
+            } catch (err) {
+                console.error("Regenerate request failed", err);
+                alert("Network error starting content refinement.");
+            } finally {
+                btnModalRegenSubmit.disabled = false;
+                btnModalRegenSubmit.innerText = "✨ Refine Content";
+            }
+        });
+    }
+
     // Event delegation on resultBody for channel switcher tabs and slide downloads
     resultBody.addEventListener("click", async (e) => {
+        const regenFormatBtn = e.target.closest(".btn-regen-format");
+        if (regenFormatBtn) {
+            const jobId = regenFormatBtn.getAttribute("data-job-id");
+            const fmt = regenFormatBtn.getAttribute("data-format") || "all";
+            openRegenerateModal(jobId, fmt);
+            return;
+        }
+
         const tabBtn = e.target.closest(".channel-tab-btn");
         if (tabBtn) {
             const tabsContainer = tabBtn.closest(".channel-tabs");
@@ -680,6 +1530,25 @@ document.addEventListener("DOMContentLoaded", () => {
         const dlBtn = e.target.closest(".btn-download-deck");
         if (dlBtn) {
             try {
+                // If the panel has an interactive deck iframe, trigger its client-side high-res htmlToImage export
+                const panel = dlBtn.closest(".carousel-channel-panel");
+                const iframe = panel ? panel.querySelector("iframe.html-preview-frame") : null;
+                if (iframe && iframe.contentWindow && typeof iframe.contentWindow.downloadAll === "function") {
+                    dlBtn.disabled = true;
+                    const prevText = dlBtn.innerText;
+                    dlBtn.innerText = "⏳ Exporting High-Res PNGs...";
+                    try {
+                        await iframe.contentWindow.downloadAll();
+                    } catch (iframeErr) {
+                        console.warn("Iframe export failed, falling back to static files:", iframeErr);
+                    } finally {
+                        dlBtn.disabled = false;
+                        dlBtn.innerText = prevText;
+                    }
+                    return;
+                }
+
+                // Fallback to static URLs if iframe is not available
                 const slidesAttr = dlBtn.getAttribute("data-slides");
                 if (slidesAttr) {
                     const urls = JSON.parse(slidesAttr);
@@ -727,6 +1596,45 @@ document.addEventListener("DOMContentLoaded", () => {
             } finally {
                 syncImgBtn.disabled = false;
                 syncImgBtn.innerText = prevText;
+            }
+            return;
+        }
+
+        // Export 6-Second Looping MP4 Reel
+        const exportVidBtn = e.target.closest(".btn-export-loop-video");
+        if (exportVidBtn) {
+            const jobId = exportVidBtn.getAttribute("data-job-id");
+            const channel = exportVidBtn.getAttribute("data-channel") || "instagram";
+            const prevText = exportVidBtn.innerText;
+            exportVidBtn.disabled = true;
+            exportVidBtn.innerText = "⏳ Compiling 6s Reel...";
+            try {
+                const res = await fetch(`/api/jobs/${jobId}/content/carousel/export-video`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ channel: channel, duration: 6.0, fps: 30 })
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    const viewUrl = `/api/files/view?path=${encodeURIComponent(data.video_path)}&t=${Date.now()}`;
+                    const a = document.createElement("a");
+                    a.href = viewUrl;
+                    a.download = `OnePager_Reel_${channel}.mp4`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    alert("6-second looping MP4 video reel compiled successfully! Download started.");
+                    if (window._currentViewingJobId) viewJobContent(window._currentViewingJobId);
+                } else {
+                    const err = await res.json().catch(() => ({}));
+                    alert(`Failed to export video reel: ${err.detail || "Server error"}`);
+                }
+            } catch (err) {
+                console.error("Export video error", err);
+                alert("Failed to export video reel.");
+            } finally {
+                exportVidBtn.disabled = false;
+                exportVidBtn.innerText = prevText;
             }
             return;
         }
@@ -1156,6 +2064,94 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
+    // ==========================================
+    // Optional Focus Hashtags Input Logic
+    // ==========================================
+    const focusHashtagsInput = document.getElementById("focus-hashtags-input");
+    const focusHashtagsChips = document.getElementById("focus-hashtags-chips");
+    const btnClearFocusHashtags = document.getElementById("btn-clear-focus-hashtags");
+    let focusHashtagsList = [];
+
+    function normalizeHashtagToken(raw) {
+        return (raw || "").trim().replace(/^#+/, "").replace(/[.,;:!?"'()\[\]{}]+$/g, "").replace(/[^\w-]/g, "");
+    }
+
+    function addFocusHashtagsFromText(text) {
+        const parts = (text || "").split(/[\s,;]+/).map(normalizeHashtagToken).filter(Boolean);
+        parts.forEach(tag => {
+            if (!focusHashtagsList.some(existing => existing.toLowerCase() === tag.toLowerCase())) {
+                focusHashtagsList.push(tag);
+            }
+        });
+        renderFocusHashtagChips();
+    }
+
+    function renderFocusHashtagChips() {
+        if (!focusHashtagsChips) return;
+        focusHashtagsChips.innerHTML = focusHashtagsList.map((tag, idx) => `
+            <span class="focus-chip">
+                #${escapeHtml(tag)}
+                <button type="button" class="focus-chip-remove" data-tag-index="${idx}" title="Remove #${escapeHtml(tag)}">&times;</button>
+            </span>
+        `).join("");
+        if (btnClearFocusHashtags) {
+            btnClearFocusHashtags.classList.toggle("hidden", focusHashtagsList.length === 0);
+        }
+    }
+
+    function getSubmittedFocusHashtags() {
+        if (focusHashtagsInput && focusHashtagsInput.value.trim()) {
+            addFocusHashtagsFromText(focusHashtagsInput.value);
+            focusHashtagsInput.value = "";
+        }
+        return [...focusHashtagsList];
+    }
+
+    function clearFocusHashtags() {
+        focusHashtagsList = [];
+        if (focusHashtagsInput) focusHashtagsInput.value = "";
+        renderFocusHashtagChips();
+    }
+
+    if (focusHashtagsInput) {
+        focusHashtagsInput.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === ",") {
+                e.preventDefault();
+                if (focusHashtagsInput.value.trim()) {
+                    addFocusHashtagsFromText(focusHashtagsInput.value);
+                    focusHashtagsInput.value = "";
+                }
+            } else if (e.key === "Backspace" && !focusHashtagsInput.value && focusHashtagsList.length > 0) {
+                focusHashtagsList.pop();
+                renderFocusHashtagChips();
+            }
+        });
+
+        focusHashtagsInput.addEventListener("blur", () => {
+            if (focusHashtagsInput.value.trim()) {
+                addFocusHashtagsFromText(focusHashtagsInput.value);
+                focusHashtagsInput.value = "";
+            }
+        });
+    }
+
+    if (focusHashtagsChips) {
+        focusHashtagsChips.addEventListener("click", (e) => {
+            const rmBtn = e.target.closest(".focus-chip-remove");
+            if (rmBtn) {
+                const idx = parseInt(rmBtn.getAttribute("data-tag-index"), 10);
+                if (!Number.isNaN(idx)) {
+                    focusHashtagsList.splice(idx, 1);
+                    renderFocusHashtagChips();
+                }
+            }
+        });
+    }
+
+    if (btnClearFocusHashtags) {
+        btnClearFocusHashtags.addEventListener("click", clearFocusHashtags);
+    }
+
     // Submit new job
     jobForm.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -1180,6 +2176,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const selectedImageMethod = imageMethodRadio ? imageMethodRadio.value : "code_rendered";
         const includeInfogToggle = document.getElementById("include-infographics-toggle");
         const includeInfographics = includeInfogToggle ? includeInfogToggle.checked : true;
+        const focusHashtags = getSubmittedFocusHashtags();
 
         if (activeTab === "tab-text") {
             const textVal = sourceText.value.trim();
@@ -1187,24 +2184,24 @@ document.addEventListener("DOMContentLoaded", () => {
                 alert("Please enter text content.");
                 return;
             }
-            await submitJsonJob("text", textVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels);
+            await submitJsonJob("text", textVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels, focusHashtags);
         } else if (activeTab === "tab-topic") {
             const topicVal = sourceTopic.value.trim();
             if (!topicVal) {
                 alert("Please enter a topic.");
                 return;
             }
-            await submitJsonJob("topic", topicVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels);
+            await submitJsonJob("topic", topicVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels, focusHashtags);
         } else if (activeTab === "tab-file") {
             if (!sourceFile.files || sourceFile.files.length === 0) {
                 alert("Please select a file to upload.");
                 return;
             }
-            await submitFileJob(sourceFile.files[0], checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels);
+            await submitFileJob(sourceFile.files[0], checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels, focusHashtags);
         }
     });
 
-    async function submitJsonJob(kind, val, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels) {
+    async function submitJsonJob(kind, val, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels, focusHashtags = []) {
         const channels = (targetChannels && targetChannels.length > 0) ? targetChannels : ["instagram", "linkedin"];
         const payload = {
             source_kind: kind,
@@ -1212,12 +2209,24 @@ document.addEventListener("DOMContentLoaded", () => {
             target_channels: channels,
             options: {
                 formats: formats,
-                templates: { blog: blogTemplate, carousel: carouselTemplate },
+                templates: {
+                    blog: blogTemplate,
+                    carousel: carouselTemplate,
+                    video: videoTemplateSelect?.value || "explainer"
+                },
                 target_channels: channels,
                 image_method: imageMethod || "code_rendered",
-                include_infographics: includeInfographics !== false
+                include_infographics: includeInfographics !== false,
+                infographic_count: document.getElementById("infographic-count-select")?.value || "auto",
+                one_pager_archetype: onePagerArchetypeSelect?.value || "auto"
             }
         };
+        if (focusHashtags && focusHashtags.length > 0) {
+            payload.focus_hashtags = focusHashtags;
+        }
+        if (window._activePresetId) {
+            payload.preset_id = window._activePresetId;
+        }
 
         try {
             const res = await fetch("/api/jobs", {
@@ -1229,6 +2238,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (res.ok) {
                 if (kind === "text") sourceText.value = "";
                 if (kind === "topic") sourceTopic.value = "";
+                clearFocusHashtags();
                 await loadJobs();
             } else {
                 const errData = await res.json().catch(() => ({}));
@@ -1239,7 +2249,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
 
-    async function submitFileJob(file, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels) {
+    async function submitFileJob(file, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels, focusHashtags = []) {
         const channels = (targetChannels && targetChannels.length > 0) ? targetChannels : ["instagram", "linkedin"];
         const formData = new FormData();
         formData.append("file", file);
@@ -1249,6 +2259,14 @@ document.addEventListener("DOMContentLoaded", () => {
         formData.append("target_channels", JSON.stringify(channels));
         formData.append("image_method", imageMethod || "code_rendered");
         formData.append("include_infographics", includeInfographics !== false ? "true" : "false");
+        formData.append("infographic_count", document.getElementById("infographic-count-select")?.value || "auto");
+        formData.append("one_pager_archetype", onePagerArchetypeSelect?.value || "auto");
+        if (focusHashtags && focusHashtags.length > 0) {
+            formData.append("focus_hashtags", JSON.stringify(focusHashtags));
+        }
+        if (window._activePresetId) {
+            formData.append("preset_id", window._activePresetId);
+        }
 
         try {
             const res = await fetch("/api/jobs/upload", {
@@ -1258,6 +2276,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
             if (res.ok) {
                 sourceFile.value = "";
+                clearFocusHashtags();
                 await loadJobs();
             } else {
                 const errData = await res.json().catch(() => ({}));
@@ -1271,10 +2290,12 @@ document.addEventListener("DOMContentLoaded", () => {
     // Schedule navigation and handlers
     const navNewJob = document.getElementById("nav-new-job");
     const navHistory = document.getElementById("nav-history");
+    const navStudio = document.getElementById("nav-studio");
     const navSchedule = document.getElementById("nav-schedule");
     const navSettings = document.getElementById("nav-settings");
     const newJobSection = document.getElementById("new-job-section");
     const historySection = document.getElementById("history-section");
+    const studioSection = document.getElementById("studio-section");
     const scheduleSection = document.getElementById("schedule-section");
     const settingsSection = document.getElementById("settings-section");
     const scheduleForm = document.getElementById("schedule-form");
@@ -1296,6 +2317,7 @@ document.addEventListener("DOMContentLoaded", () => {
             setActiveNav(navNewJob);
             newJobSection.style.display = "block";
             historySection.style.display = "block";
+            if (studioSection) studioSection.style.display = "none";
             scheduleSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
         });
@@ -1305,16 +2327,32 @@ document.addEventListener("DOMContentLoaded", () => {
             setActiveNav(navHistory);
             newJobSection.style.display = "block";
             historySection.style.display = "block";
+            if (studioSection) studioSection.style.display = "none";
             scheduleSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
             historySection.scrollIntoView({ behavior: "smooth" });
         });
+
+        if (navStudio) {
+            navStudio.addEventListener("click", async (e) => {
+                e.preventDefault();
+                setActiveNav(navStudio);
+                newJobSection.style.display = "none";
+                historySection.style.display = "none";
+                if (scheduleSection) scheduleSection.style.display = "none";
+                if (settingsSection) settingsSection.style.display = "none";
+                if (resultSection) resultSection.classList.add("hidden");
+                if (studioSection) studioSection.style.display = "block";
+                await loadShowcaseGallery();
+            });
+        }
 
         navSchedule.addEventListener("click", async (e) => {
             e.preventDefault();
             setActiveNav(navSchedule);
             newJobSection.style.display = "none";
             historySection.style.display = "none";
+            if (studioSection) studioSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
             if (resultSection) resultSection.classList.add("hidden");
             scheduleSection.style.display = "block";
@@ -1328,6 +2366,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 setActiveNav(navSettings);
                 newJobSection.style.display = "none";
                 historySection.style.display = "none";
+                if (studioSection) studioSection.style.display = "none";
                 scheduleSection.style.display = "none";
                 if (resultSection) resultSection.classList.add("hidden");
                 if (settingsSection) settingsSection.style.display = "block";
@@ -1469,6 +2508,11 @@ document.addEventListener("DOMContentLoaded", () => {
             const jobId = e.target.getAttribute("data-id");
             if (jobId) {
                 await viewJobContent(jobId);
+            }
+        } else if (e.target.classList.contains("regen-job-btn")) {
+            const jobId = e.target.getAttribute("data-id");
+            if (jobId) {
+                openRegenerateModal(jobId, "all");
             }
         } else if (e.target.classList.contains("retry-btn")) {
             const jobId = e.target.getAttribute("data-job-id");
@@ -1619,10 +2663,230 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
-    loadTemplates();
-    loadJobs();
-    loadStats();
-    loadSettings();
+    // -----------------------------------------------------------------------
+    // Infographics Studio & Visual Showcase
+    // -----------------------------------------------------------------------
+    let showcaseItemsCache = [];
+    let currentCategoryFilter = "all";
+    let currentGeneratedDiagram = null;
+
+    async function loadShowcaseGallery() {
+        const grid = document.getElementById("studio-gallery-grid");
+        if (!grid) return;
+        if (showcaseItemsCache.length > 0) {
+            renderShowcaseCards();
+            return;
+        }
+        grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 40px; color: #94a3b8;">⏳ Loading curated showcase gallery...</div>`;
+        try {
+            const res = await fetch("/api/infographics/showcase");
+            if (!res.ok) throw new Error("Failed to load showcase gallery");
+            const data = await res.json();
+            showcaseItemsCache = data.items || [];
+            renderShowcaseCards();
+        } catch (err) {
+            grid.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; color: #ef4444; padding: 30px;">Error loading showcase: ${escapeHtml(err.message)}</div>`;
+        }
+    }
+
+    function renderShowcaseCards() {
+        const grid = document.getElementById("studio-gallery-grid");
+        if (!grid) return;
+        const filtered = currentCategoryFilter === "all"
+            ? showcaseItemsCache
+            : showcaseItemsCache.filter(item => item.category === currentCategoryFilter);
+
+        if (filtered.length === 0) {
+            grid.innerHTML = `<div style="grid-column: 1 / -1; color: #64748b; padding: 40px; text-align: center;">No reference diagrams found for category '${escapeHtml(currentCategoryFilter)}'.</div>`;
+            return;
+        }
+
+        grid.innerHTML = filtered.map(item => {
+            const src = item.data_uri || item.image_url;
+            const archetypeClean = (item.archetype || "").replace(/_/g, " ");
+            return `
+            <div class="studio-card" data-item-id="${escapeHtml(item.id)}">
+                <div class="studio-card-img-wrap" onclick="openStudioLightbox('${escapeHtml(item.id)}')">
+                    <img src="${src}" alt="${escapeHtml(item.title)}" class="studio-card-img" loading="lazy">
+                    <span class="studio-card-overlay-btn">🔍 Zoom</span>
+                </div>
+                <div class="studio-card-body">
+                    <span class="studio-card-badge">${escapeHtml(archetypeClean)}</span>
+                    <h4 class="studio-card-title">${escapeHtml(item.title)}</h4>
+                    <p class="studio-card-caption">${escapeHtml(item.caption || '')}</p>
+                    <div class="studio-card-actions">
+                        <button type="button" class="studio-btn-inspect" onclick="openStudioLightbox('${escapeHtml(item.id)}')">🔍 Inspect / Spec</button>
+                        <a href="${src}" download="${escapeHtml(item.id)}.png" class="studio-btn-download" style="text-decoration: none;">⬇️ Download</a>
+                    </div>
+                </div>
+            </div>`;
+        }).join("");
+    }
+
+    // Category filter pills
+    const categoryFilters = document.querySelectorAll("#studio-category-filters .tab-btn");
+    categoryFilters.forEach(btn => {
+        btn.addEventListener("click", () => {
+            categoryFilters.forEach(b => b.classList.remove("active"));
+            btn.classList.add("active");
+            currentCategoryFilter = btn.getAttribute("data-category") || "all";
+            renderShowcaseCards();
+        });
+    });
+
+    // Live Diagram Generator
+    const studioForm = document.getElementById("studio-generate-form");
+    const studioTopicInput = document.getElementById("studio-topic-input");
+    const studioArchetypeSelect = document.getElementById("studio-archetype-select");
+    const btnStudioGenerate = document.getElementById("btn-studio-generate");
+    const studioResult = document.getElementById("studio-generate-result");
+    const studioResultImg = document.getElementById("studio-result-img");
+    const studioResultTitle = document.getElementById("studio-result-title");
+    const studioResultCaption = document.getElementById("studio-result-caption");
+    const btnStudioResultInspect = document.getElementById("btn-studio-result-inspect");
+    const btnStudioResultDownload = document.getElementById("btn-studio-result-download");
+    const btnStudioResultClose = document.getElementById("btn-studio-result-close");
+    const studioResultPreviewBox = document.getElementById("studio-result-preview-box");
+
+    if (studioForm) {
+        studioForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const topic = studioTopicInput.value.trim();
+            if (!topic) return;
+            const archetype = studioArchetypeSelect.value;
+
+            btnStudioGenerate.disabled = true;
+            btnStudioGenerate.innerHTML = `<span>⏳</span> Generating Diagram...`;
+
+            try {
+                const res = await fetch("/api/infographics/generate", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ topic, archetype }),
+                });
+
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    throw new Error(err.detail || res.statusText);
+                }
+
+                const data = await res.json();
+                currentGeneratedDiagram = data;
+                studioResultTitle.textContent = data.title;
+                studioResultCaption.textContent = data.caption || "";
+                studioResultImg.src = data.data_uri;
+                studioResult.style.display = "block";
+                studioResult.scrollIntoView({ behavior: "smooth" });
+            } catch (err) {
+                alert(`Diagram generation error: ${err.message}`);
+            } finally {
+                btnStudioGenerate.disabled = false;
+                btnStudioGenerate.innerHTML = `<span>✨</span> Generate Diagram`;
+            }
+        });
+    }
+
+    if (btnStudioResultClose) {
+        btnStudioResultClose.addEventListener("click", () => {
+            if (studioResult) studioResult.style.display = "none";
+        });
+    }
+
+    if (btnStudioResultInspect && studioResultPreviewBox) {
+        const inspectHandler = () => {
+            if (!currentGeneratedDiagram) return;
+            openLightboxWithData(
+                currentGeneratedDiagram.title,
+                currentGeneratedDiagram.caption,
+                currentGeneratedDiagram.archetype,
+                "Live Generation",
+                currentGeneratedDiagram.data_uri,
+                currentGeneratedDiagram.spec
+            );
+        };
+        btnStudioResultInspect.addEventListener("click", inspectHandler);
+        studioResultPreviewBox.addEventListener("click", inspectHandler);
+    }
+
+    if (btnStudioResultDownload) {
+        btnStudioResultDownload.addEventListener("click", () => {
+            if (!currentGeneratedDiagram) return;
+            const a = document.createElement("a");
+            a.href = currentGeneratedDiagram.data_uri;
+            a.download = `${(currentGeneratedDiagram.title || "diagram").replace(/[^a-zA-Z0-9]/g, "_")}.png`;
+            a.click();
+        });
+    }
+
+    // Lightbox Controls
+    window.openStudioLightbox = function(itemId) {
+        const item = showcaseItemsCache.find(x => x.id === itemId);
+        if (!item) return;
+        openLightboxWithData(item.title, item.caption, item.archetype, item.category, item.data_uri || item.image_url, item.spec);
+    };
+
+    function openLightboxWithData(title, caption, archetype, category, imgSrc, spec) {
+        const modal = document.getElementById("studio-lightbox-modal");
+        if (!modal) return;
+        document.getElementById("lightbox-title").textContent = title;
+        document.getElementById("lightbox-caption").textContent = caption || "";
+        document.getElementById("lightbox-archetype-badge").textContent = (archetype || "diagram").replace(/_/g, " ");
+        document.getElementById("lightbox-category-badge").textContent = category || "custom";
+        document.getElementById("lightbox-img").src = imgSrc;
+        document.getElementById("lightbox-spec-json").textContent = JSON.stringify(spec || {}, null, 2);
+
+        const dlBtn = document.getElementById("btn-lightbox-download");
+        if (dlBtn) {
+            dlBtn.onclick = () => {
+                const a = document.createElement("a");
+                a.href = imgSrc;
+                a.download = `${(title || "diagram").replace(/[^a-zA-Z0-9]/g, "_")}.png`;
+                a.click();
+            };
+        }
+
+        modal.style.display = "flex";
+    }
+
+    const btnLightboxClose = document.getElementById("btn-lightbox-close");
+    if (btnLightboxClose) {
+        btnLightboxClose.onclick = () => {
+            const modal = document.getElementById("studio-lightbox-modal");
+            if (modal) modal.style.display = "none";
+        };
+    }
+
+    const btnCopySpec = document.getElementById("btn-copy-lightbox-spec");
+    if (btnCopySpec) {
+        btnCopySpec.addEventListener("click", () => {
+            const jsonText = document.getElementById("lightbox-spec-json")?.textContent || "";
+            navigator.clipboard.writeText(jsonText).then(() => {
+                btnCopySpec.textContent = "✓ Copied!";
+                setTimeout(() => { btnCopySpec.textContent = "📋 Copy JSON"; }, 2000);
+            }).catch(() => {
+                alert("Failed to copy JSON to clipboard.");
+            });
+        });
+    }
+
+    // Close lightbox on Escape key
+    document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+            const modal = document.getElementById("studio-lightbox-modal");
+            if (modal && modal.style.display !== "none") {
+                modal.style.display = "none";
+            }
+        }
+    });
+
+    async function initApp() {
+        await loadTemplates();
+        await loadPresets();
+        await loadJobs();
+        await loadStats();
+        await loadSettings();
+    }
+    initApp();
     setInterval(loadJobs, 2000);
     setInterval(loadSchedules, 5000);
     setInterval(loadStats, 5000);

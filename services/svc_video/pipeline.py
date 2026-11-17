@@ -3,13 +3,20 @@
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import httpx
 
 from shared.config import DATA_DIR, PORTS
 from shared import registry
 from shared.llm import generate
-from shared.queries_content import create_content, get_template
+from shared.focus_hashtags import apply_focus_to_prompt, build_focus_prompt_block, parse_focus_hashtags
+from shared.reflection import reflect_and_refine
+from shared.queries_content import (
+    create_content,
+    format_effective_template_body,
+    get_template,
+    resolve_strategy_key,
+)
 from services.svc_video.assemble import assemble_scene_clip, concatenate_scenes
 from services.svc_video.tts import speak
 
@@ -34,6 +41,7 @@ def run_video_pipeline(
     opts: Dict[str, Any] = None,
 ) -> Dict[str, Any]:
     """Execute complete video generation pipeline."""
+    opts = opts or {}
     if not (transcript or "").strip():
         from shared.queries_jobs import get_job
         job = get_job(job_id)
@@ -44,11 +52,49 @@ def run_video_pipeline(
     if not template_row:
         raise ValueError(f"Unknown video template: '{template_id}'")
 
-    strategy = registry.create("video_template", template_id)
-    template_body = template_row.get("body", "")
+    strategy_key = resolve_strategy_key(registry.list_registered("video_template"), template_row, "explainer")
+    strategy = registry.create("video_template", strategy_key)
+    template_body = format_effective_template_body(template_row)
 
-    system_prompt, user_prompt = strategy.build_prompt(transcript, opts or {}, template_body)
-    raw_response = generate(system_prompt, user_prompt)
+    job_dir = DATA_DIR / "jobs" / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+
+    system_prompt, user_prompt = strategy.build_prompt(transcript, opts, template_body)
+    user_prompt = apply_focus_to_prompt(user_prompt, opts, "video")
+    focus_block = build_focus_prompt_block(
+        opts.get("focus_plan"),
+        "video",
+        parse_focus_hashtags(opts.get("focus_hashtags")),
+    )
+    reflection_summary = ""
+    if opts.get("is_regeneration"):
+        existing_script: Optional[Dict[str, Any]] = opts.get("existing_script")
+        if not existing_script:
+            script_file = job_dir / "video.script.json"
+            if script_file.exists():
+                try:
+                    existing_script = json.loads(script_file.read_text(encoding="utf-8"))
+                except Exception:
+                    existing_script = None
+
+        feedback = (opts.get("regeneration_feedback") or "").strip()
+        if existing_script:
+            raw_response, reflection_summary = reflect_and_refine(
+                format_type="video",
+                existing_data=existing_script,
+                system_schema_prompt=system_prompt,
+                feedback=feedback,
+                topic=opts.get("topic", ""),
+                transcript=transcript,
+                focus_block=focus_block,
+            )
+        else:
+            if feedback:
+                user_prompt = f"{user_prompt}\n\nUSER REVISION COMMENT:\n{feedback}"
+            raw_response = generate(system_prompt, user_prompt)
+            reflection_summary = f"Generated video applying feedback: {feedback[:140]}" if feedback else "Generated fresh video script."
+    else:
+        raw_response = generate(system_prompt, user_prompt)
 
     try:
         script_data = _extract_json(raw_response)
@@ -61,8 +107,10 @@ def run_video_pipeline(
         raise ValueError(f"Video scene validation failed: {'; '.join(errors)}")
 
     title = script_data.get("title", "Video Presentation")
-    job_dir = DATA_DIR / "jobs" / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
+    (job_dir / "video.script.json").write_text(
+        json.dumps({"title": title, "scenes": scenes}, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
 
     images_url = f"http://127.0.0.1:{PORTS['svc_images']}/frame"
     scene_clips: List[str] = []
@@ -111,4 +159,5 @@ def run_video_pipeline(
         "title": title,
         "files": files,
         "scene_count": len(scenes),
+        "reflection_summary": reflection_summary,
     }

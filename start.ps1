@@ -68,20 +68,18 @@ $Pids | Set-Content $PidFile
 Write-Host "All 9 services started! Gateway available at: http://127.0.0.1:8000" -ForegroundColor Green
 Write-Host "Run .\stop.ps1 to stop all services." -ForegroundColor DarkGray
 
-if ($NoWait) {
-    exit 0
-}
-
-try {
-    while ($true) {
-        Start-Sleep -Seconds 1
+if (-not $NoWait) {
+    try {
+        while ($true) {
+            Start-Sleep -Seconds 1
+        }
     }
-}
-finally {
-    Write-Host "`nStopping all Autumn services..." -ForegroundColor Yellow
-    foreach ($pid_val in $Pids) {
-        Stop-Process -Id $pid_val -Force -ErrorAction SilentlyContinue
+    finally {
+        Write-Host "`nStopping all Autumn services..." -ForegroundColor Yellow
+        foreach ($pid_val in $Pids) {
+            Stop-Process -Id $pid_val -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path $PidFile) { Remove-Item $PidFile -Force -ErrorAction SilentlyContinue }
+        Write-Host "All services stopped." -ForegroundColor Cyan
     }
-    if (Test-Path $PidFile) { Remove-Item $PidFile -Force -ErrorAction SilentlyContinue }
-    Write-Host "All services stopped." -ForegroundColor Cyan
 }

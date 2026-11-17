@@ -94,6 +94,32 @@ def format_content_to_html(raw_content: str) -> str:
     return "\n".join(html_parts)
 
 
+def _build_blog_theme_override(theme: Any) -> str:
+    """Build CSS variable overrides when a custom template supplies theme_config."""
+    if not isinstance(theme, dict) or not theme:
+        return ""
+    vars_css = []
+    if theme.get("bg_color"):
+        vars_css.append(f"--bg-stone: {html.escape(str(theme['bg_color']))};")
+    if theme.get("card_color"):
+        vars_css.append(f"--card-white: {html.escape(str(theme['card_color']))};")
+    if theme.get("accent_color"):
+        ac = html.escape(str(theme["accent_color"]))
+        vars_css.append(f"--brand-blue: {ac}; --brand-blue-hover: {ac};")
+    if theme.get("text_color"):
+        tc = html.escape(str(theme["text_color"]))
+        vars_css.append(f"--text-body: {tc}; --text-main: {tc};")
+
+    extra = []
+    if vars_css:
+        extra.append(f":root {{ {' '.join(vars_css)} }}")
+    if theme.get("body_font"):
+        extra.append(f"body {{ font-family: {html.escape(str(theme['body_font']))}, -apple-system, sans-serif; }}")
+    if theme.get("heading_font"):
+        extra.append(f".article-title, .article-section h2 {{ font-family: {html.escape(str(theme['heading_font']))}, sans-serif; }}")
+    return "\n    ".join(extra)
+
+
 def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
     """Render a standalone, publication-grade HTML article matching Modern Data 101 Substack layout."""
     title = draft.get("title", "Untitled Essay")
@@ -699,6 +725,7 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
     .cta-subscribe-btn:hover {{
       background: var(--brand-blue-hover);
     }}
+    {_build_blog_theme_override(draft.get("theme_config"))}
   </style>
 </head>
 <body>

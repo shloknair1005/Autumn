@@ -21,6 +21,7 @@ def setup_db():
     conn.execute("DELETE FROM content_items;")
     conn.execute("DELETE FROM job_logs;")
     conn.execute("DELETE FROM jobs;")
+    conn.execute("DELETE FROM templates WHERE is_custom = 1;")
     conn.commit()
     conn.close()
     yield
@@ -87,10 +88,15 @@ def test_orchestrator_blog_failure_isolates_error(mock_generate):
     from services.ingestion.main import app as ingestion_app
     from services.svc_blog.main import app as blog_app_local
 
+    import httpx
     ingestion_client = TestClient(ingestion_app)
-    blog_client = TestClient(blog_app_local)
+    blog_client = TestClient(blog_app_local, raise_server_exceptions=False)
 
-    def mock_post(url, **kwargs):
+    orig_post = httpx.Client.post
+
+    def mock_post(self, url, **kwargs):
+        if not str(url).startswith("http"):
+            return orig_post(self, url, **kwargs)
         if "/ingest" in str(url):
             return ingestion_client.post("/ingest", **kwargs)
         if "/render" in str(url) and ":8103" in str(url):
@@ -99,7 +105,7 @@ def test_orchestrator_blog_failure_isolates_error(mock_generate):
         resp.status_code = 200
         return resp
 
-    with patch("httpx.Client.post", side_effect=mock_post):
+    with patch.object(httpx.Client, "post", mock_post):
         result = run_job(job["id"])
         # The job still finishes complete because error is isolated per format
         assert result["status"] == "complete"

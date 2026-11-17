@@ -37,6 +37,12 @@ class TrimRequest(BaseModel):
     context: Optional[str] = Field(default="carousel_slide")
 
 
+class ExportVideoRequest(BaseModel):
+    channel: Optional[str] = Field(default="instagram")
+    duration: Optional[float] = Field(default=6.0)
+    fps: Optional[int] = Field(default=30)
+
+
 @app.get("/health")
 def health():
     return {"service": "svc-carousel", "ok": True}
@@ -127,4 +133,24 @@ def trim_ai(req: TrimRequest):
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to condense text with AI: {str(e)}",
+        )
+
+
+@app.post("/carousel/export-video/{job_id}")
+def export_video(job_id: str, req: Optional[ExportVideoRequest] = None):
+    try:
+        from services.svc_carousel.export_video import export_one_pager_video_loop
+        ch = req.channel if req and req.channel else "instagram"
+        dur = req.duration if req and req.duration else 6.0
+        fps = req.fps if req and req.fps else 30
+        return export_one_pager_video_loop(job_id=job_id, channel=ch, duration=dur, fps=fps)
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(ve),
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Video export failed: {str(e)}",
         )
