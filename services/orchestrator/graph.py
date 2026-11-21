@@ -634,13 +634,15 @@ def execute_finalization_render(
     job_id: str,
     format_type: str,
     template_id: str,
+    expand_with_ai: bool = True,
 ) -> Dict[str, Any]:
-    """Finalize candidate draft into primary content items, generate high-res deliverables, and package zip bundle."""
+    """Finalize candidate draft into primary content items, optionally expand copy via targeted LLM pass, generate high-res deliverables, and package zip bundle."""
     import zipfile
     from shared.config import DATA_DIR
     from shared.queries_content import (
         create_content,
         get_template_draft,
+        save_template_draft,
         select_template_draft,
     )
     from shared.queries_jobs import (
@@ -665,6 +667,49 @@ def execute_finalization_render(
     job_dir.mkdir(parents=True, exist_ok=True)
     all_files = []
 
+    # 1. Single Targeted LLM Copy Expansion (Phase 47 / C-65)
+    if expand_with_ai:
+        source_text = (job.get("source_value") or "").strip()
+        if not source_text:
+            opts_summary = (job.get("options") or {}).get("summary") or {}
+            if opts_summary:
+                source_text = (
+                    f"Title: {opts_summary.get('thesis', '')}\n"
+                    f"Takeaways: {', '.join(opts_summary.get('takeaways', []))}\n"
+                    f"Pillars: {json.dumps(opts_summary.get('pillars', []))}\n"
+                    f"Metrics: {json.dumps(opts_summary.get('metrics', []))}"
+                )
+
+        add_log(job_id, f"Running targeted AI narrative expansion for finalized template '{template_id}' ({format_type})")
+        if format_type == "carousel":
+            from services.svc_carousel.pipeline import synthesize_carousel_draft
+            target_channels = (job.get("options") or {}).get("target_channels") or ["linkedin"]
+            primary_ch = target_channels[0] if isinstance(target_channels, list) and target_channels else "linkedin"
+            expanded = synthesize_carousel_draft(job_id=job_id, transcript=source_text, template_id=template_id, channel=primary_ch)
+            save_template_draft(
+                job_id=job_id,
+                format_type="carousel",
+                template_id=template_id,
+                draft_data=expanded.get("draft_data", {}),
+                preview_html=expanded.get("preview_html", ""),
+                is_selected=True,
+            )
+            draft_record = get_template_draft(job_id, format_type, template_id) or draft_record
+
+        elif format_type == "blog":
+            from services.svc_blog.pipeline import synthesize_blog_draft
+            expanded = synthesize_blog_draft(job_id=job_id, transcript=source_text, template_id=template_id)
+            save_template_draft(
+                job_id=job_id,
+                format_type="blog",
+                template_id=template_id,
+                draft_data=expanded.get("draft_data", {}),
+                preview_html=expanded.get("preview_html", ""),
+                is_selected=True,
+            )
+            draft_record = get_template_draft(job_id, format_type, template_id) or draft_record
+
+    # 2. Render High-Resolution Deliverables
     if format_type == "carousel":
         deck = draft_record.get("draft_data") or {}
         html = draft_record.get("preview_html") or ""
@@ -680,8 +725,10 @@ def execute_finalization_render(
             f.write(html)
         all_files.append(str(html_path.resolve()))
 
-        # Also store in carousel_linkedin channel dir
-        ch_dir = job_dir / "carousel_linkedin"
+        # Save to primary channel directory
+        target_channels = (job.get("options") or {}).get("target_channels") or ["linkedin"]
+        primary_ch = target_channels[0] if isinstance(target_channels, list) and target_channels else "linkedin"
+        ch_dir = job_dir / f"carousel_{primary_ch}"
         ch_dir.mkdir(parents=True, exist_ok=True)
         ch_json = ch_dir / "carousel.json"
         with open(ch_json, "w", encoding="utf-8") as f:
@@ -692,6 +739,32 @@ def execute_finalization_render(
         with open(ch_html, "w", encoding="utf-8") as f:
             f.write(html)
         all_files.append(str(ch_html.resolve()))
+
+        # Render 1080x1350 PNG slides
+        try:
+            from services.svc_images.render import render_deck_code
+            png_paths = render_deck_code(job_id=job_id, deck_data=deck, template=template_id, channel=primary_ch, target_dir=ch_dir)
+            all_files.extend(png_paths)
+            # Ensure root slide_01.png exists for previews
+            if png_paths:
+                import shutil
+                root_slide1 = job_dir / "slide_01.png"
+                if not root_slide1.exists():
+                    shutil.copy2(png_paths[0], root_slide1)
+                    all_files.append(str(root_slide1.resolve()))
+        except Exception as e:
+            logger.warning(f"Slide PNG rendering error: {e}")
+            add_log(job_id, f"PNG rendering warning: {e}")
+
+        # Render 6-second animated MP4 video reel
+        try:
+            from services.svc_carousel.export_video import export_one_pager_video_loop
+            vid_res = export_one_pager_video_loop(job_id=job_id, channel=primary_ch, duration=6.0, fps=30)
+            if vid_res and vid_res.get("video_path") and Path(vid_res["video_path"]).exists():
+                all_files.append(vid_res["video_path"])
+        except Exception as e:
+            logger.warning(f"Video reel export skipped or failed: {e}")
+            add_log(job_id, f"Video reel warning: {e}")
 
         create_content(
             job_id=job_id,
@@ -736,11 +809,12 @@ def execute_finalization_render(
         )
         update_format_status(job_id, "blog", "complete")
 
-    # Package deliverables into a 1-click ZIP bundle
+    # 3. Package deliverables into a 1-click ZIP bundle (deduplicated)
+    unique_files = list(dict.fromkeys(all_files))
     zip_name = f"autumn_asset_bundle_{job_id[:8]}.zip"
     zip_path = job_dir / zip_name
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-        for file_str in all_files:
+        for file_str in unique_files:
             fp = Path(file_str)
             if fp.exists():
                 try:
@@ -762,6 +836,6 @@ def execute_finalization_render(
         "job_id": job_id,
         "format": format_type,
         "template_id": template_id,
-        "files": all_files,
+        "files": unique_files,
         "bundle": str(zip_path.resolve()),
     }

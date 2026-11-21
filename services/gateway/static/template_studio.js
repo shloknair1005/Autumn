@@ -338,8 +338,15 @@
   async function finalizeSelection() {
     if (!state.jobId) return;
     const meta = (TEMPLATE_METADATA[state.currentFormat] || {})[state.currentTemplateId] || { name: state.currentTemplateId };
-    const confirmed = confirm(`Finalize and render high-resolution assets using "${meta.name}"?\n\nThis will render 1080x1350 PNG slides, a 6-second animated MP4 reel, and standalone publication files.`);
+    const confirmed = confirm(`Finalize and render high-resolution assets using "${meta.name}"?\n\nThis will run a targeted AI narrative expansion specifically for this template, then render 1080x1350 PNG slides, an animated 6-second MP4 reel, and standalone publication files.`);
     if (!confirmed) return;
+
+    const btnFinalize = document.getElementById("btn-finalize-template");
+    const origHtml = btnFinalize ? btnFinalize.innerHTML : "";
+    if (btnFinalize) {
+      btnFinalize.disabled = true;
+      btnFinalize.innerHTML = `<span class="spinner" style="display:inline-block; width:14px; height:14px; border:2px solid #fff; border-top-color:transparent; border-radius:50%; animation:spin 1s linear infinite; vertical-align:middle; margin-right:8px;"></span> Refining narrative copy with AI & rendering high-res assets...`;
+    }
 
     try {
       const res = await fetch(`/api/jobs/${state.jobId}/finalize`, {
@@ -348,11 +355,13 @@
         body: JSON.stringify({
           format: state.currentFormat,
           template_id: state.currentTemplateId,
+          expand_with_ai: true,
         }),
       });
 
       if (res.ok) {
-        alert("Master high-res asset finalization started! Directing to the Presentation Hub...");
+        const data = await res.json();
+        alert(`Master high-res asset finalization complete!\n\nAll deliverables (PNG slides, video loop, markdown) are packaged into a 1-click ZIP bundle.\nDirecting to the Presentation Hub...`);
         if (window.openPresentationHub) {
           window.openPresentationHub(state.jobId);
         } else {
@@ -364,6 +373,11 @@
       }
     } catch (err) {
       alert(`Network error: ${err.message}`);
+    } finally {
+      if (btnFinalize) {
+        btnFinalize.disabled = false;
+        btnFinalize.innerHTML = origHtml;
+      }
     }
   }
 

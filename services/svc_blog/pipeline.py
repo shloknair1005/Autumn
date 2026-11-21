@@ -1323,13 +1323,35 @@ def synthesize_all_blog_drafts(
     template_ids: Optional[List[str]] = None,
     opts: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
-    """Synthesize candidate drafts for all specified blog templates."""
+    """Synthesize candidate drafts for all specified blog templates using code mappers (zero LLM calls)."""
+    from services.svc_blog.preview_mapper import map_summary_to_blog_draft
+    from services.ingestion.summarizer import generate_executive_summary
+
+    opts = opts or {}
+    summary = opts.get("executive_summary")
+    if not summary:
+        from shared.queries_jobs import get_job
+        job = get_job(job_id)
+        if job and job.get("options", {}).get("executive_summary"):
+            summary = job["options"]["executive_summary"]
+    if not summary:
+        summary = generate_executive_summary(transcript or "", topic=opts.get("topic"))
+
+    brand = get_brand_settings()
+    topic = opts.get("topic") or ""
+
     templates = template_ids or ["classic", "how_to", "listicle"]
     results = []
     for tid in templates:
         try:
-            res = synthesize_blog_draft(job_id=job_id, transcript=transcript, template_id=tid, opts=opts)
-            results.append(res)
+            draft_res = map_summary_to_blog_draft(
+                summary=summary,
+                template_id=tid,
+                topic=topic,
+                brand=brand,
+            )
+            draft_res["job_id"] = job_id
+            results.append(draft_res)
         except Exception as e:
-            logger.warning(f"Failed to synthesize draft for blog template '{tid}': {e}")
+            logger.warning(f"Failed to code-render draft for blog template '{tid}': {e}")
     return results

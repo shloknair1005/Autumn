@@ -305,6 +305,7 @@ def api_precompute_job_templates(job_id: str, background_tasks: BackgroundTasks)
 class FinalizeJobRequest(BaseModel):
     format: str = Field(..., description="'blog' or 'carousel'")
     template_id: str = Field(..., description="template identifier")
+    expand_with_ai: bool = Field(True, description="Whether to expand concise summary into rich publication copy via single targeted LLM call")
 
 
 @router.post("/api/jobs/{job_id}/finalize")
@@ -316,11 +317,18 @@ def api_finalize_job_template(job_id: str, req: FinalizeJobRequest, background_t
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
 
-    execute_finalization_render(job_id=job_id, format_type=req.format, template_id=req.template_id)
+    result = execute_finalization_render(
+        job_id=job_id,
+        format_type=req.format,
+        template_id=req.template_id,
+        expand_with_ai=req.expand_with_ai,
+    )
     return {
         "job_id": job_id,
         "format": req.format,
         "template_id": req.template_id,
+        "bundle": result.get("bundle"),
+        "files": result.get("files", []),
         "status": "completed",
     }
 

@@ -89,11 +89,21 @@ def generate(
                             wait_time = max(float(response.headers["retry-after"]), wait_time)
                         except Exception:
                             pass
+                    else:
+                        import re
+                        m = re.search(r"try again in ([\d\.]+)s", response.text)
+                        if m:
+                            try:
+                                wait_time = max(float(m.group(1)) + 1.0, wait_time)
+                            except Exception:
+                                pass
+
                     # If other models are available, rotate candidate
                     if current_model_idx < len(candidate_models) - 1:
                         current_model_idx += 1
 
-                    time.sleep(min(wait_time, 15.0))
+                    # Back off for the full required time from server headers/body
+                    time.sleep(wait_time)
                     backoff_seconds *= 1.5
                     continue
 
