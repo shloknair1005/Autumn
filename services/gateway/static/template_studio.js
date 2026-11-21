@@ -120,8 +120,56 @@
     });
   }
 
+  let pollInterval = null;
+
+  async function pollDrafts(jobId) {
+    if (!jobId) return;
+    try {
+      const draftsRes = await fetch(`/api/jobs/${jobId}/drafts`).then((r) => r.json());
+      const drafts = draftsRes.drafts || [];
+      if (drafts.length > 0) {
+        drafts.forEach((d) => {
+          state.draftsMap.set(`${d.format}:${d.template_id}`, d);
+        });
+
+        renderCatalog();
+
+        // If current template now has preview, render it
+        const currentDraft = state.draftsMap.get(`${state.currentFormat}:${state.currentTemplateId}`);
+        if (currentDraft && currentDraft.preview_html) {
+          const iframe = document.getElementById("studio-preview-iframe");
+          if (iframe && iframe.srcdoc !== currentDraft.preview_html) {
+            iframe.srcdoc = currentDraft.preview_html;
+          }
+          if (state.currentFormat === "carousel") {
+            const slides = (currentDraft.draft_data && currentDraft.draft_data.slides) || [];
+            state.totalSlides = Math.max(1, slides.length);
+            updateStepper();
+          } else {
+            const stepper = document.getElementById("stage-stepper-controls");
+            if (stepper) stepper.style.display = "none";
+          }
+        }
+      }
+
+      if (drafts.length >= 9) {
+        if (pollInterval) {
+          clearInterval(pollInterval);
+          pollInterval = null;
+        }
+      }
+    } catch (err) {
+      console.warn("Poll drafts error:", err);
+    }
+  }
+
   async function openTemplateStudio(jobId) {
     state.jobId = jobId;
+    if (pollInterval) {
+      clearInterval(pollInterval);
+      pollInterval = null;
+    }
+
     const badge = document.getElementById("studio-job-badge");
     if (badge) badge.textContent = `JOB: ${jobId.slice(0, 8)}...`;
 
@@ -150,9 +198,18 @@
       } else if (drafts.length > 0) {
         selectTemplate(drafts[0].format, drafts[0].template_id);
       } else {
-        // Trigger precompute if empty
-        await fetch(`/api/jobs/${jobId}/precompute`, { method: "POST" });
-        alert("Synthesizing template drafts in the background. Please check back in a few moments!");
+        selectTemplate("carousel", "bold_editorial");
+      }
+
+      // If drafts are still synthesizing (less than 9), poll periodically
+      if (drafts.length < 9) {
+        pollInterval = setInterval(() => pollDrafts(jobId), 1500);
+        setTimeout(() => {
+          if (pollInterval) {
+            clearInterval(pollInterval);
+            pollInterval = null;
+          }
+        }, 45000);
       }
     } catch (err) {
       console.error("Failed to load template studio data:", err);
@@ -171,6 +228,14 @@
     const candidate = Array.from(state.draftsMap.values()).find((d) => d.format === format);
     if (candidate) {
       selectTemplate(format, candidate.template_id);
+    } else {
+      const metaKeys = Object.keys(TEMPLATE_METADATA[format] || {});
+      if (metaKeys.length > 0) {
+        selectTemplate(format, metaKeys[0]);
+      }
+      if (state.jobId) {
+        pollDrafts(state.jobId);
+      }
     }
   }
 
@@ -229,6 +294,12 @@
       container.className = `studio-iframe-container ${meta.ratio || "ratio-portrait"}`;
     }
 
+    // Always hide stepper for non-carousel formats
+    const stepper = document.getElementById("stage-stepper-controls");
+    if (format !== "carousel" && stepper) {
+      stepper.style.display = "none";
+    }
+
     const draftKey = `${format}:${templateId}`;
     const draft = state.draftsMap.get(draftKey);
     const iframe = document.getElementById("studio-preview-iframe");
@@ -243,12 +314,12 @@
         state.totalSlides = Math.max(1, slides.length);
         state.currentSlide = 1;
         updateStepper();
-      } else {
-        const stepper = document.getElementById("stage-stepper-controls");
-        if (stepper) stepper.style.display = "none";
       }
     } else {
-      iframe.srcdoc = `<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:sans-serif;color:#64748b;">Generating live preview for ${meta.name}...</div>`;
+      iframe.srcdoc = `<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:sans-serif;color:#64748b;">Loading live preview for ${meta.name}...</div>`;
+      if (state.jobId) {
+        pollDrafts(state.jobId);
+      }
     }
   }
 

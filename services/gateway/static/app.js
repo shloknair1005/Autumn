@@ -2340,7 +2340,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (templateStudioSection) templateStudioSection.style.display = "flex";
 
                 // Auto-load latest job or current job if available
-                const activeJobId = window._currentActiveJobId || (lastCompletedJobId || null);
+                let activeJobId = window._currentActiveJobId || null;
+                if (!activeJobId) {
+                    try {
+                        const jobsRes = await fetch("/api/jobs").then((r) => r.json());
+                        if (jobsRes.jobs && jobsRes.jobs.length > 0) {
+                            activeJobId = jobsRes.jobs[0].id;
+                        }
+                    } catch (e) {
+                        console.warn("Failed to fetch latest job for studio:", e);
+                    }
+                }
                 if (activeJobId && window.openTemplateStudio) {
                     await window.openTemplateStudio(activeJobId);
                 }
