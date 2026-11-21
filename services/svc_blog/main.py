@@ -66,6 +66,48 @@ def render(req: RenderRequest):
         )
 
 
+class BatchRenderRequest(BaseModel):
+    job_id: str
+    transcript: str
+    template_ids: Optional[List[str]] = Field(default=None)
+    options: Optional[Dict[str, Any]] = None
+
+
+@app.post("/render-draft")
+def render_draft(req: RenderRequest):
+    """Render a single candidate blog draft with preview HTML."""
+    from services.svc_blog.pipeline import synthesize_blog_draft
+
+    try:
+        return synthesize_blog_draft(
+            job_id=req.job_id,
+            transcript=req.transcript,
+            template_id=req.template_id or "classic",
+            opts=req.options or {},
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Draft generation failed: {e}")
+
+
+@app.post("/generate-all-templates")
+def generate_all_templates(req: BatchRenderRequest):
+    """Pre-compute candidate drafts for all specified blog templates."""
+    from services.svc_blog.pipeline import synthesize_all_blog_drafts
+
+    try:
+        drafts = synthesize_all_blog_drafts(
+            job_id=req.job_id,
+            transcript=req.transcript,
+            template_ids=req.template_ids,
+            opts=req.options or {},
+        )
+        return {"job_id": req.job_id, "format": "blog", "drafts": drafts}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Batch template synthesis failed: {e}")
+
+
 @app.patch("/blog/content/{job_id}")
 def update_content(job_id: str, req: BlogUpdateRequest):
     try:

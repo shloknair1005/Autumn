@@ -39,16 +39,10 @@ def parse_text(text: str) -> str:
 
 
 def parse_file(file_path: str) -> str:
-    """Parse text from .txt, .srt, or .vtt file."""
-    path = Path(file_path)
-    if not path.exists():
-        raise FileNotFoundError(f"File not found: {file_path}")
+    """Parse text from .pdf, .docx, .txt, .md, .srt, or .vtt file."""
+    from services.ingestion.document_parser import extract_text_from_file
 
-    content = path.read_text(encoding="utf-8", errors="replace")
-    ext = path.suffix.lower()
-    if ext in [".srt", ".vtt"]:
-        return clean_subtitle_text(content)
-    return content.strip()
+    return extract_text_from_file(file_path=file_path)
 
 
 def extract_audio_wav(media_path: str, output_wav: Optional[str] = None) -> str:

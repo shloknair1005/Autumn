@@ -527,3 +527,241 @@ job_graph = build_job_graph()
 def run_job(job_id: str) -> Dict[str, Any]:
     """Execute the job graph synchronously for a given job_id."""
     return job_graph.invoke({"job_id": job_id})
+
+
+
+def synthesize_all_templates_parallel(job_id: str) -> Dict[str, Any]:
+    """Eagerly synthesize candidate drafts across all blog and carousel templates in parallel."""
+    import concurrent.futures
+    from shared.queries_content import save_template_draft
+    from shared.queries_jobs import update_job_options
+
+    job = get_job(job_id)
+    if not job:
+        raise ValueError(f"Job {job_id} not found")
+
+    transcript = (job.get("transcript") or "").strip()
+    if not transcript:
+        transcript = (job.get("source_value") or "").strip()
+
+    job_options = dict(job.get("options", {}))
+    blog_drafts = []
+    carousel_drafts = []
+
+    def _generate_blogs():
+        blog_url = f"http://127.0.0.1:{PORTS['svc_blog']}/generate-all-templates"
+        try:
+            with httpx.Client(timeout=180.0) as client:
+                resp = client.post(
+                    blog_url,
+                    json={
+                        "job_id": job_id,
+                        "transcript": transcript,
+                        "options": job_options,
+                    },
+                )
+                if resp.status_code == 200:
+                    return resp.json().get("drafts", [])
+        except Exception:
+            pass
+        # Fallback to in-process call
+        from services.svc_blog.pipeline import synthesize_all_blog_drafts
+        return synthesize_all_blog_drafts(job_id=job_id, transcript=transcript, opts=job_options)
+
+    def _generate_carousels():
+        carousel_url = f"http://127.0.0.1:{PORTS['svc_carousel']}/generate-all-templates"
+        try:
+            with httpx.Client(timeout=180.0) as client:
+                resp = client.post(
+                    carousel_url,
+                    json={
+                        "job_id": job_id,
+                        "transcript": transcript,
+                        "options": job_options,
+                    },
+                )
+                if resp.status_code == 200:
+                    return resp.json().get("drafts", [])
+        except Exception:
+            pass
+        # Fallback to in-process call
+        from services.svc_carousel.pipeline import synthesize_all_carousel_drafts
+        return synthesize_all_carousel_drafts(job_id=job_id, transcript=transcript, opts=job_options)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        f_blog = executor.submit(_generate_blogs)
+        f_carousel = executor.submit(_generate_carousels)
+        blog_drafts = f_blog.result() or []
+        carousel_drafts = f_carousel.result() or []
+
+    saved_count = 0
+    for d in blog_drafts:
+        save_template_draft(
+            job_id=job_id,
+            format_type="blog",
+            template_id=d["template_id"],
+            draft_data=d.get("draft_data") or {},
+            preview_html=d.get("preview_html") or "",
+            is_selected=False,
+        )
+        saved_count += 1
+
+    for d in carousel_drafts:
+        save_template_draft(
+            job_id=job_id,
+            format_type="carousel",
+            template_id=d["template_id"],
+            draft_data=d.get("draft_data") or {},
+            preview_html=d.get("preview_html") or "",
+            is_selected=False,
+        )
+        saved_count += 1
+
+    job_options["drafts_ready"] = True
+    update_job_options(job_id, job_options)
+    add_log(job_id, f"Parallel synthesis completed: {saved_count} candidate template drafts saved")
+
+    return {
+        "job_id": job_id,
+        "saved_count": saved_count,
+        "blog_count": len(blog_drafts),
+        "carousel_count": len(carousel_drafts),
+    }
+
+
+
+def execute_finalization_render(
+    job_id: str,
+    format_type: str,
+    template_id: str,
+) -> Dict[str, Any]:
+    """Finalize candidate draft into primary content items, generate high-res deliverables, and package zip bundle."""
+    import zipfile
+    from shared.config import DATA_DIR
+    from shared.queries_content import (
+        create_content,
+        get_template_draft,
+        select_template_draft,
+    )
+    from shared.queries_jobs import (
+        add_log,
+        get_job,
+        update_format_status,
+        update_job_options,
+        update_job_status,
+    )
+
+    job = get_job(job_id)
+    if not job:
+        raise ValueError(f"Job {job_id} not found")
+
+    update_job_status(job_id, "running")
+    select_template_draft(job_id, format_type, template_id)
+    draft_record = get_template_draft(job_id, format_type, template_id)
+    if not draft_record:
+        raise ValueError(f"No draft found for job {job_id}, format {format_type}, template {template_id}")
+
+    job_dir = DATA_DIR / "jobs" / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    all_files = []
+
+    if format_type == "carousel":
+        deck = draft_record.get("draft_data") or {}
+        html = draft_record.get("preview_html") or ""
+        title = deck.get("title", f"Finalized Carousel ({template_id})")
+
+        json_path = job_dir / "carousel.json"
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(deck, f, indent=2)
+        all_files.append(str(json_path.resolve()))
+
+        html_path = job_dir / "carousel.html"
+        with open(html_path, "w", encoding="utf-8") as f:
+            f.write(html)
+        all_files.append(str(html_path.resolve()))
+
+        # Also store in carousel_linkedin channel dir
+        ch_dir = job_dir / "carousel_linkedin"
+        ch_dir.mkdir(parents=True, exist_ok=True)
+        ch_json = ch_dir / "carousel.json"
+        with open(ch_json, "w", encoding="utf-8") as f:
+            json.dump(deck, f, indent=2)
+        all_files.append(str(ch_json.resolve()))
+
+        ch_html = ch_dir / "carousel.html"
+        with open(ch_html, "w", encoding="utf-8") as f:
+            f.write(html)
+        all_files.append(str(ch_html.resolve()))
+
+        create_content(
+            job_id=job_id,
+            format_type="carousel",
+            template=template_id,
+            title=title,
+            files=all_files,
+        )
+        update_format_status(job_id, "carousel", "complete")
+
+    elif format_type == "blog":
+        draft_data = draft_record.get("draft_data") or {}
+        html = draft_record.get("preview_html") or ""
+        title = draft_data.get("title", f"Finalized Blog ({template_id})")
+
+        json_path = job_dir / "blog.draft.json"
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump(draft_data, f, indent=2)
+        all_files.append(str(json_path.resolve()))
+
+        html_path = job_dir / "blog.html"
+        with open(html_path, "w", encoding="utf-8") as f:
+            f.write(html)
+        all_files.append(str(html_path.resolve()))
+
+        from services.svc_blog.md_renderer import render_editorial_markdown
+        from services.svc_blog.pipeline import get_brand_settings
+
+        brand = get_brand_settings()
+        md_text = render_editorial_markdown(draft_data, brand)
+        md_path = job_dir / "blog.md"
+        with open(md_path, "w", encoding="utf-8") as f:
+            f.write(md_text)
+        all_files.append(str(md_path.resolve()))
+
+        create_content(
+            job_id=job_id,
+            format_type="blog",
+            template=template_id,
+            title=title,
+            files=all_files,
+        )
+        update_format_status(job_id, "blog", "complete")
+
+    # Package deliverables into a 1-click ZIP bundle
+    zip_name = f"autumn_asset_bundle_{job_id[:8]}.zip"
+    zip_path = job_dir / zip_name
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+        for file_str in all_files:
+            fp = Path(file_str)
+            if fp.exists():
+                try:
+                    arcname = fp.relative_to(job_dir)
+                except Exception:
+                    arcname = fp.name
+                zipf.write(fp, arcname=str(arcname))
+
+    job_options = dict(job.get("options", {}))
+    job_options["finalized_format"] = format_type
+    job_options["finalized_template"] = template_id
+    job_options["asset_bundle_path"] = str(zip_path.resolve())
+    update_job_options(job_id, job_options)
+
+    update_job_status(job_id, "complete")
+    add_log(job_id, f"Asset finalization complete for {format_type} ({template_id}). Bundle ready: {zip_name}")
+
+    return {
+        "job_id": job_id,
+        "format": format_type,
+        "template_id": template_id,
+        "files": all_files,
+        "bundle": str(zip_path.resolve()),
+    }

@@ -28,7 +28,7 @@ MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
 
 
 class CreateJobRequest(BaseModel):
-    source_kind: str = Field(..., description="text | file | video | topic")
+    source_kind: str = Field(..., description="text | file | video | topic | document")
     source_value: str = Field(..., description="Input text, file path, or topic name")
     target_channels: Optional[List[str]] = Field(default=None, description="Optional target channels for carousels: instagram, linkedin, x, facebook")
     preset_id: Optional[str] = Field(default=None, description="Optional preset ID used for configuration")
@@ -55,7 +55,7 @@ async def api_create_job(payload: CreateJobRequest, background_tasks: Background
             detail="source_value must not be empty",
         )
 
-    if payload.source_kind not in ["text", "file", "video", "topic"]:
+    if payload.source_kind not in ["text", "file", "video", "topic", "document"]:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Unsupported source_kind: '{payload.source_kind}'",
@@ -162,6 +162,8 @@ async def api_upload_job(
     ext = dest_file.suffix.lower()
     if ext in [".mp4", ".mov", ".wav", ".mp3"]:
         source_kind = "video"
+    elif ext in [".pdf", ".docx", ".doc", ".txt", ".md", ".markdown"]:
+        source_kind = "document"
     else:
         source_kind = "file"
 
@@ -270,3 +272,78 @@ def api_view_file(path: str):
     if not p.exists():
         raise HTTPException(status_code=404, detail="File not found")
     return FileResponse(p)
+
+
+
+@router.get("/api/jobs/{job_id}/drafts")
+def api_get_job_drafts(job_id: str):
+    """Retrieve all pre-computed candidate drafts and preview HTML for a job."""
+    from shared.queries_content import list_template_drafts
+
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    drafts = list_template_drafts(job_id)
+    return {"job_id": job_id, "drafts": drafts}
+
+
+@router.post("/api/jobs/{job_id}/precompute")
+def api_precompute_job_templates(job_id: str, background_tasks: BackgroundTasks):
+    """Trigger parallel pre-computation of drafts across all templates for a job."""
+    from services.orchestrator.graph import synthesize_all_templates_parallel
+
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    background_tasks.add_task(synthesize_all_templates_parallel, job_id)
+    return {"job_id": job_id, "status": "precomputing"}
+
+
+
+class FinalizeJobRequest(BaseModel):
+    format: str = Field(..., description="'blog' or 'carousel'")
+    template_id: str = Field(..., description="template identifier")
+
+
+@router.post("/api/jobs/{job_id}/finalize")
+def api_finalize_job_template(job_id: str, req: FinalizeJobRequest, background_tasks: BackgroundTasks):
+    """Finalize a chosen template draft, promote to primary deliverables, and generate asset bundle."""
+    from services.orchestrator.graph import execute_finalization_render
+
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    execute_finalization_render(job_id=job_id, format_type=req.format, template_id=req.template_id)
+    return {
+        "job_id": job_id,
+        "format": req.format,
+        "template_id": req.template_id,
+        "status": "completed",
+    }
+
+
+@router.get("/api/jobs/{job_id}/bundle")
+def api_download_job_bundle(job_id: str):
+    """Download 1-click master asset bundle (.zip) for a finalized job."""
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    opts = job.get("options") or {}
+    bundle_path = opts.get("asset_bundle_path")
+    if not bundle_path or not Path(bundle_path).exists():
+        job_dir = DATA_DIR / "jobs" / job_id
+        zips = list(job_dir.glob("*.zip")) if job_dir.exists() else []
+        if zips:
+            bundle_path = str(zips[0])
+        else:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset bundle has not been generated yet.")
+
+    return FileResponse(
+        path=bundle_path,
+        media_type="application/zip",
+        filename=f"autumn_bundle_{job_id[:8]}.zip",
+    )

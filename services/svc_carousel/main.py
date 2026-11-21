@@ -79,6 +79,54 @@ def render(req: RenderRequest):
         )
 
 
+class BatchCarouselRenderRequest(BaseModel):
+    job_id: str
+    transcript: str
+    template_ids: Optional[List[str]] = Field(default=None)
+    channel: Optional[str] = Field(default="linkedin")
+    options: Optional[Dict[str, Any]] = None
+
+
+@app.post("/render-draft")
+def render_draft(req: RenderRequest):
+    """Render a single candidate carousel draft with preview HTML."""
+    from services.svc_carousel.pipeline import synthesize_carousel_draft
+
+    try:
+        channel = "linkedin"
+        if req.target_channels:
+            channel = req.target_channels[0]
+        return synthesize_carousel_draft(
+            job_id=req.job_id,
+            transcript=req.transcript,
+            template_id=req.template_id or "classic",
+            channel=channel,
+            opts=req.options or {},
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=422, detail=str(ve))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Carousel draft generation failed: {e}")
+
+
+@app.post("/generate-all-templates")
+def generate_all_templates(req: BatchCarouselRenderRequest):
+    """Pre-compute candidate drafts for all specified carousel templates."""
+    from services.svc_carousel.pipeline import synthesize_all_carousel_drafts
+
+    try:
+        drafts = synthesize_all_carousel_drafts(
+            job_id=req.job_id,
+            transcript=req.transcript,
+            template_ids=req.template_ids,
+            channel=req.channel or "linkedin",
+            opts=req.options or {},
+        )
+        return {"job_id": req.job_id, "format": "carousel", "drafts": drafts}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Batch carousel synthesis failed: {e}")
+
+
 @app.patch("/carousel/content/{job_id}")
 def update_content(job_id: str, req: CarouselUpdateRequest):
     try:

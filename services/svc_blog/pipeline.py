@@ -1274,3 +1274,62 @@ def trim_text_ai(text: str, target_reduction_pct: int = 20, context: str = "gene
         "trimmed_length": len(trimmed),
         "reduction_pct": round((1 - len(trimmed) / max(orig_len, 1)) * 100, 1),
     }
+
+
+
+def synthesize_blog_draft(
+    job_id: str,
+    transcript: str,
+    template_id: str = "classic",
+    opts: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Synthesize a single candidate blog draft and pre-rendered preview HTML without persisting to content_items."""
+    opts = opts or {}
+    if not (transcript or "").strip():
+        from shared.queries_jobs import get_job
+        job = get_job(job_id)
+        if job and job.get("source_value"):
+            transcript = job["source_value"].strip()
+
+    template_row = get_template(template_id, format_type="blog")
+    if not template_row:
+        raise ValueError(f"Unknown blog template: '{template_id}'")
+
+    strategy_key = resolve_strategy_key(registry.list_registered("blog_template"), template_row, "classic")
+    strategy = registry.create("blog_template", strategy_key)
+    template_body = format_effective_template_body(template_row)
+
+    system_prompt, user_prompt = strategy.build_prompt(transcript, opts, template_body)
+    user_prompt = apply_focus_to_prompt(user_prompt, opts, "blog")
+    raw_response = generate(system_prompt, user_prompt)
+    draft = _extract_json(raw_response, opts=opts, transcript=transcript, template_id=template_id)
+
+    brand = get_brand_settings()
+    from services.svc_blog.html_renderer import render_editorial_html
+    preview_html = render_editorial_html(draft, brand)
+
+    return {
+        "job_id": job_id,
+        "format": "blog",
+        "template_id": template_id,
+        "draft_data": draft,
+        "preview_html": preview_html,
+    }
+
+
+def synthesize_all_blog_drafts(
+    job_id: str,
+    transcript: str,
+    template_ids: Optional[List[str]] = None,
+    opts: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Synthesize candidate drafts for all specified blog templates."""
+    templates = template_ids or ["classic", "how_to", "listicle"]
+    results = []
+    for tid in templates:
+        try:
+            res = synthesize_blog_draft(job_id=job_id, transcript=transcript, template_id=tid, opts=opts)
+            results.append(res)
+        except Exception as e:
+            logger.warning(f"Failed to synthesize draft for blog template '{tid}': {e}")
+    return results

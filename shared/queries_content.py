@@ -425,3 +425,170 @@ def update_content_title(
     finally:
         if should_close:
             conn.close()
+
+
+def save_template_draft(
+    job_id: str,
+    format_type: str,
+    template_id: str,
+    draft_data: Dict[str, Any],
+    preview_html: str = "",
+    is_selected: bool = False,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Dict[str, Any]:
+    """Insert or replace a pre-computed candidate template draft."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    did = uuid.uuid4().hex
+    now = _utc_now_iso()
+    data_json = json.dumps(draft_data)
+    sel_int = 1 if is_selected else 0
+
+    try:
+        conn.execute(
+            """
+            INSERT INTO template_drafts (id, job_id, format, template_id, draft_data, preview_html, is_selected, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(job_id, format, template_id) DO UPDATE SET
+                draft_data = excluded.draft_data,
+                preview_html = excluded.preview_html,
+                is_selected = excluded.is_selected,
+                created_at = excluded.created_at;
+            """,
+            (did, job_id, format_type, template_id, data_json, preview_html, sel_int, now),
+        )
+        conn.commit()
+    finally:
+        if should_close:
+            conn.close()
+
+    return {
+        "id": did,
+        "job_id": job_id,
+        "format": format_type,
+        "template_id": template_id,
+        "draft_data": draft_data,
+        "preview_html": preview_html,
+        "is_selected": is_selected,
+        "created_at": now,
+    }
+
+
+def list_template_drafts(
+    job_id: str,
+    format_type: Optional[str] = None,
+    conn: Optional[sqlite3.Connection] = None,
+) -> List[Dict[str, Any]]:
+    """List all candidate drafts for a job, optionally filtered by format."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    try:
+        if format_type:
+            cur = conn.execute(
+                "SELECT * FROM template_drafts WHERE job_id = ? AND format = ? ORDER BY created_at ASC;",
+                (job_id, format_type),
+            )
+        else:
+            cur = conn.execute(
+                "SELECT * FROM template_drafts WHERE job_id = ? ORDER BY format ASC, created_at ASC;",
+                (job_id,),
+            )
+        drafts = []
+        for row in cur.fetchall():
+            draft_data = {}
+            if row["draft_data"]:
+                try:
+                    draft_data = json.loads(row["draft_data"])
+                except Exception:
+                    pass
+            drafts.append(
+                {
+                    "id": row["id"],
+                    "job_id": row["job_id"],
+                    "format": row["format"],
+                    "template_id": row["template_id"],
+                    "draft_data": draft_data,
+                    "preview_html": row["preview_html"],
+                    "is_selected": bool(row["is_selected"]),
+                    "created_at": row["created_at"],
+                }
+            )
+        return drafts
+    finally:
+        if should_close:
+            conn.close()
+
+
+def get_template_draft(
+    job_id: str,
+    format_type: str,
+    template_id: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> Optional[Dict[str, Any]]:
+    """Fetch a single template draft by job, format, and template_id."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    try:
+        cur = conn.execute(
+            "SELECT * FROM template_drafts WHERE job_id = ? AND format = ? AND template_id = ?;",
+            (job_id, format_type, template_id),
+        )
+        row = cur.fetchone()
+        if not row:
+            return None
+        draft_data = {}
+        if row["draft_data"]:
+            try:
+                draft_data = json.loads(row["draft_data"])
+            except Exception:
+                pass
+        return {
+            "id": row["id"],
+            "job_id": row["job_id"],
+            "format": row["format"],
+            "template_id": row["template_id"],
+            "draft_data": draft_data,
+            "preview_html": row["preview_html"],
+            "is_selected": bool(row["is_selected"]),
+            "created_at": row["created_at"],
+        }
+    finally:
+        if should_close:
+            conn.close()
+
+
+def select_template_draft(
+    job_id: str,
+    format_type: str,
+    template_id: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> bool:
+    """Mark one template draft as selected for a job and format, deselecting all others in that format."""
+    should_close = False
+    if conn is None:
+        conn = connect()
+        should_close = True
+
+    try:
+        conn.execute(
+            "UPDATE template_drafts SET is_selected = 0 WHERE job_id = ? AND format = ?;",
+            (job_id, format_type),
+        )
+        cur = conn.execute(
+            "UPDATE template_drafts SET is_selected = 1 WHERE job_id = ? AND format = ? AND template_id = ?;",
+            (job_id, format_type, template_id),
+        )
+        conn.commit()
+        return cur.rowcount > 0
+    finally:
+        if should_close:
+            conn.close()

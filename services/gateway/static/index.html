@@ -6,6 +6,7 @@
     <title>Autumn - Content Pipeline</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍂</text></svg>">
     <link rel="stylesheet" href="/app.css">
+    <link rel="stylesheet" href="/template_studio.css">
 </head>
 <body>
     <div class="app-layout">
@@ -16,6 +17,7 @@
             </div>
             <nav class="nav-links">
                 <a href="#new-job" class="nav-item active" id="nav-new-job">New Job</a>
+                <a href="#template-studio" class="nav-item" id="nav-template-studio">⚡ Template Studio</a>
                 <a href="#history" class="nav-item" id="nav-history">History</a>
                 <a href="#studio" class="nav-item" id="nav-studio">🎨 Infographics Studio</a>
                 <a href="#schedule" class="nav-item" id="nav-schedule">Schedule</a>
@@ -69,9 +71,9 @@
                     <!-- Tab 2: Upload File -->
                     <div id="tab-file" class="tab-pane">
                         <div class="form-group">
-                            <label for="source-file">Select Media or Transcript File (Max 200MB)</label>
-                            <input type="file" id="source-file" accept=".txt,.srt,.vtt,.mp4,.mov,.wav,.mp3">
-                            <p class="input-hint">Supported: .txt, .srt, .vtt, .mp4, .mov, .wav, .mp3</p>
+                            <label for="source-file">Select Document, Media, or Transcript File (Max 200MB)</label>
+                            <input type="file" id="source-file" accept=".pdf,.docx,.doc,.txt,.md,.markdown,.srt,.vtt,.mp4,.mov,.wav,.mp3">
+                            <p class="input-hint">Supported: Documents (.pdf, .docx, .txt, .md), Subtitles (.srt, .vtt), Audio/Video (.mp4, .mov, .wav, .mp3)</p>
                         </div>
                     </div>
 
@@ -526,6 +528,79 @@
                     </div>
                 </form>
             </section>
+
+            <!-- Template Studio Split-Screen Section -->
+            <section id="template-studio-section" class="template-studio-wrapper" style="display: none;">
+                <!-- Topbar -->
+                <div class="studio-topbar">
+                    <div class="studio-topbar-left">
+                        <h2 class="studio-title">⚡ Interactive Template Studio</h2>
+                        <span id="studio-job-badge" class="studio-job-badge">SELECT A JOB</span>
+                    </div>
+                    <div class="studio-topbar-actions">
+                        <button type="button" id="btn-studio-summary" class="btn-studio-summary" title="View multi-tier executive structured summary">
+                            📋 Executive Intelligence
+                        </button>
+                        <button type="button" id="btn-studio-finalize" class="btn-studio-finalize">
+                            ⭐ Finalize & Render Assets
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Workspace Split Layout -->
+                <div class="studio-workspace">
+                    <!-- Left Rail: Catalog -->
+                    <aside class="studio-rail">
+                        <div class="studio-format-tabs">
+                            <button type="button" class="studio-format-tab active" id="studio-tab-carousel" data-format="carousel">
+                                📱 Carousels (6)
+                            </button>
+                            <button type="button" class="studio-format-tab" id="studio-tab-blog" data-format="blog">
+                                📰 Longform Blogs (3)
+                            </button>
+                        </div>
+                        <div class="studio-catalog-scroll" id="studio-catalog-list">
+                            <!-- Populated dynamically by template_studio.js -->
+                        </div>
+                    </aside>
+
+                    <!-- Right Stage: Live Interactive Preview -->
+                    <section class="studio-stage">
+                        <div class="studio-stage-toolbar">
+                            <div class="stage-info">
+                                <span id="stage-template-title" class="stage-title">Bold Editorial Playbook</span>
+                                <div class="stage-stepper" id="stage-stepper-controls">
+                                    <button type="button" id="stage-btn-prev" class="stage-step-btn" title="Previous Slide">◀</button>
+                                    <span id="stage-step-counter" class="stage-step-text">Slide 1 of 5</span>
+                                    <button type="button" id="stage-btn-next" class="stage-step-btn" title="Next Slide">▶</button>
+                                </div>
+                            </div>
+                            <div style="display: flex; gap: 6px;">
+                                <button type="button" class="stage-ratio-btn active preset-btn" data-ratio="ratio-portrait" style="font-size: 0.75rem;">4:5</button>
+                                <button type="button" class="stage-ratio-btn preset-btn" data-ratio="ratio-square" style="font-size: 0.75rem;">1:1</button>
+                                <button type="button" class="stage-ratio-btn preset-btn" data-ratio="ratio-desktop" style="font-size: 0.75rem;">Desktop</button>
+                            </div>
+                        </div>
+
+                        <div class="studio-stage-viewport">
+                            <div id="studio-iframe-container" class="studio-iframe-container ratio-portrait">
+                                <iframe id="studio-preview-iframe" class="studio-preview-iframe" title="Interactive Template Preview"></iframe>
+                            </div>
+                        </div>
+
+                        <!-- Slide-out Executive Intelligence Drawer -->
+                        <div id="studio-summary-drawer" class="studio-summary-drawer">
+                            <div class="summary-drawer-header">
+                                <h3 class="summary-drawer-title">Executive Structured Summary</h3>
+                                <button type="button" id="summary-drawer-close" class="summary-drawer-close">✕</button>
+                            </div>
+                            <div class="summary-drawer-content" id="summary-drawer-body">
+                                <!-- Populated dynamically -->
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </section>
         </main>
     </div>
 
@@ -761,5 +836,6 @@
     </div>
 
     <script src="/app.js"></script>
+    <script src="/template_studio.js"></script>
 </body>
 </html>

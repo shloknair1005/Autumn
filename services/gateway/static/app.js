@@ -150,6 +150,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ? `<div class="job-focus-tags">${focusTags.map(t => `<span class="job-focus-pill">#${escapeHtml(t)}</span>`).join("")}</div>`
                 : "";
 
+            const studioBtn = `<button type="button" class="btn-action studio-job-btn" data-id="${j.id}" style="background:#0d9488;color:#fff;border:none;" title="Open in Pre-Computed Template Studio">⚡ Studio</button>`;
             return `
                 <tr data-id="${j.id}">
                     <td>${dateStr}</td>
@@ -158,6 +159,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     <td><span class="status-pill status-${j.status}">${j.status}</span></td>
                     <td><div class="format-tags">${formatHtml}</div></td>
                     <td>
+                        ${studioBtn}
                         ${viewBtn}
                         ${regenBtn}
                         <button class="btn btn-danger delete-btn" data-id="${j.id}">Delete</button>
@@ -2289,11 +2291,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // Schedule navigation and handlers
     const navNewJob = document.getElementById("nav-new-job");
+    const navTemplateStudio = document.getElementById("nav-template-studio");
     const navHistory = document.getElementById("nav-history");
     const navStudio = document.getElementById("nav-studio");
     const navSchedule = document.getElementById("nav-schedule");
     const navSettings = document.getElementById("nav-settings");
     const newJobSection = document.getElementById("new-job-section");
+    const templateStudioSection = document.getElementById("template-studio-section");
     const historySection = document.getElementById("history-section");
     const studioSection = document.getElementById("studio-section");
     const scheduleSection = document.getElementById("schedule-section");
@@ -2317,16 +2321,38 @@ document.addEventListener("DOMContentLoaded", () => {
             setActiveNav(navNewJob);
             newJobSection.style.display = "block";
             historySection.style.display = "block";
+            if (templateStudioSection) templateStudioSection.style.display = "none";
             if (studioSection) studioSection.style.display = "none";
             scheduleSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
         });
+
+        if (navTemplateStudio) {
+            navTemplateStudio.addEventListener("click", async (e) => {
+                e.preventDefault();
+                setActiveNav(navTemplateStudio);
+                newJobSection.style.display = "none";
+                historySection.style.display = "none";
+                if (studioSection) studioSection.style.display = "none";
+                scheduleSection.style.display = "none";
+                if (settingsSection) settingsSection.style.display = "none";
+                if (resultSection) resultSection.classList.add("hidden");
+                if (templateStudioSection) templateStudioSection.style.display = "flex";
+
+                // Auto-load latest job or current job if available
+                const activeJobId = window._currentActiveJobId || (lastCompletedJobId || null);
+                if (activeJobId && window.openTemplateStudio) {
+                    await window.openTemplateStudio(activeJobId);
+                }
+            });
+        }
 
         navHistory.addEventListener("click", (e) => {
             e.preventDefault();
             setActiveNav(navHistory);
             newJobSection.style.display = "block";
             historySection.style.display = "block";
+            if (templateStudioSection) templateStudioSection.style.display = "none";
             if (studioSection) studioSection.style.display = "none";
             scheduleSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
@@ -2339,6 +2365,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 setActiveNav(navStudio);
                 newJobSection.style.display = "none";
                 historySection.style.display = "none";
+                if (templateStudioSection) templateStudioSection.style.display = "none";
                 if (scheduleSection) scheduleSection.style.display = "none";
                 if (settingsSection) settingsSection.style.display = "none";
                 if (resultSection) resultSection.classList.add("hidden");
@@ -2352,6 +2379,7 @@ document.addEventListener("DOMContentLoaded", () => {
             setActiveNav(navSchedule);
             newJobSection.style.display = "none";
             historySection.style.display = "none";
+            if (templateStudioSection) templateStudioSection.style.display = "none";
             if (studioSection) studioSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
             if (resultSection) resultSection.classList.add("hidden");
@@ -2366,6 +2394,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 setActiveNav(navSettings);
                 newJobSection.style.display = "none";
                 historySection.style.display = "none";
+                if (templateStudioSection) templateStudioSection.style.display = "none";
                 if (studioSection) studioSection.style.display = "none";
                 scheduleSection.style.display = "none";
                 if (resultSection) resultSection.classList.add("hidden");
@@ -2503,6 +2532,21 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
             } catch (err) {
                 console.error("Failed to delete job", err);
+            }
+        } else if (e.target.classList.contains("studio-job-btn")) {
+            const jobId = e.target.getAttribute("data-id");
+            if (jobId) {
+                setActiveNav(navTemplateStudio);
+                newJobSection.style.display = "none";
+                historySection.style.display = "none";
+                if (studioSection) studioSection.style.display = "none";
+                scheduleSection.style.display = "none";
+                if (settingsSection) settingsSection.style.display = "none";
+                if (resultSection) resultSection.classList.add("hidden");
+                if (templateStudioSection) templateStudioSection.style.display = "flex";
+                if (window.openTemplateStudio) {
+                    await window.openTemplateStudio(jobId);
+                }
             }
         } else if (e.target.classList.contains("view-btn")) {
             const jobId = e.target.getAttribute("data-id");

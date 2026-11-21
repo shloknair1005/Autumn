@@ -1,6 +1,7 @@
 """Carousel generation pipeline supporting multi-channel tailored decks and HTML presentation."""
 
 import json
+import logging
 import re
 import shutil
 from pathlib import Path
@@ -17,6 +18,8 @@ from shared.queries_content import (
     resolve_strategy_key,
 )
 from services.svc_carousel.html_generator import generate_carousel_html
+
+logger = logging.getLogger("svc_carousel.pipeline")
 
 # Ensure all carousel templates are registered
 import services.svc_carousel.templates.classic  # noqa: F401
@@ -485,3 +488,77 @@ def trim_text_ai(text: str, target_reduction_pct: int = 20, context: str = "gene
         "trimmed_length": len(trimmed),
         "reduction_pct": round((1 - len(trimmed) / max(orig_len, 1)) * 100, 1),
     }
+
+
+
+def synthesize_carousel_draft(
+    job_id: str,
+    transcript: str,
+    template_id: str = "classic",
+    channel: str = "linkedin",
+    opts: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Synthesize a single candidate carousel deck and pre-rendered preview HTML without persisting to content_items."""
+    opts = opts or {}
+    if not (transcript or "").strip():
+        from shared.queries_jobs import get_job
+        job = get_job(job_id)
+        if job and job.get("source_value"):
+            transcript = job["source_value"].strip()
+
+    template_row = get_template(template_id, format_type="carousel")
+    if not template_row:
+        raise ValueError(f"Unknown carousel template: '{template_id}'")
+
+    strategy_key = resolve_strategy_key(registry.list_registered("carousel_template"), template_row, "classic")
+    strategy = registry.create("carousel_template", strategy_key)
+    template_body = format_effective_template_body(template_row)
+
+    channel_opts = {**opts, "channel": channel}
+    system_prompt, user_prompt = strategy.build_prompt(transcript, channel_opts, template_body)
+    user_prompt = apply_focus_to_prompt(user_prompt, channel_opts, "carousel")
+    raw_response = generate(system_prompt, user_prompt)
+
+    deck = _extract_json(raw_response)
+    deck["channel"] = channel
+    deck["template"] = template_id
+    if template_row.get("theme_config"):
+        deck["theme_config"] = template_row["theme_config"]
+
+    brand = get_brand_settings()
+    from services.svc_carousel.html_generator import generate_carousel_html
+    preview_html = generate_carousel_html(deck_data=deck, channel=channel, brand=brand)
+
+    return {
+        "job_id": job_id,
+        "format": "carousel",
+        "template_id": template_id,
+        "draft_data": deck,
+        "preview_html": preview_html,
+    }
+
+
+def synthesize_all_carousel_drafts(
+    job_id: str,
+    transcript: str,
+    template_ids: Optional[List[str]] = None,
+    channel: str = "linkedin",
+    opts: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Synthesize candidate drafts for all specified carousel templates."""
+    templates = template_ids or [
+        "bold_editorial",
+        "one_pager",
+        "visual_infographic",
+        "classic",
+        "listicle",
+        "story",
+    ]
+    results = []
+    for tid in templates:
+        try:
+            res = synthesize_carousel_draft(job_id=job_id, transcript=transcript, template_id=tid, channel=channel, opts=opts)
+            results.append(res)
+        except Exception as e:
+            logger.warning(f"Failed to synthesize draft for carousel template '{tid}': {e}")
+    return results
