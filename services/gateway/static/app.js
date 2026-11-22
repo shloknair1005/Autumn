@@ -2292,12 +2292,14 @@ document.addEventListener("DOMContentLoaded", () => {
     // Schedule navigation and handlers
     const navNewJob = document.getElementById("nav-new-job");
     const navTemplateStudio = document.getElementById("nav-template-studio");
+    const navVideoStudio = document.getElementById("nav-video-studio");
     const navHistory = document.getElementById("nav-history");
     const navStudio = document.getElementById("nav-studio");
     const navSchedule = document.getElementById("nav-schedule");
     const navSettings = document.getElementById("nav-settings");
     const newJobSection = document.getElementById("new-job-section");
     const templateStudioSection = document.getElementById("template-studio-section");
+    const videoStudioSection = document.getElementById("video-studio-section");
     const historySection = document.getElementById("history-section");
     const studioSection = document.getElementById("studio-section");
     const scheduleSection = document.getElementById("schedule-section");
@@ -2322,6 +2324,7 @@ document.addEventListener("DOMContentLoaded", () => {
             newJobSection.style.display = "block";
             historySection.style.display = "block";
             if (templateStudioSection) templateStudioSection.style.display = "none";
+            if (videoStudioSection) videoStudioSection.style.display = "none";
             if (studioSection) studioSection.style.display = "none";
             scheduleSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
@@ -2333,6 +2336,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 setActiveNav(navTemplateStudio);
                 newJobSection.style.display = "none";
                 historySection.style.display = "none";
+                if (videoStudioSection) videoStudioSection.style.display = "none";
                 if (studioSection) studioSection.style.display = "none";
                 scheduleSection.style.display = "none";
                 if (settingsSection) settingsSection.style.display = "none";
@@ -2357,12 +2361,43 @@ document.addEventListener("DOMContentLoaded", () => {
             });
         }
 
+        if (navVideoStudio) {
+            navVideoStudio.addEventListener("click", async (e) => {
+                e.preventDefault();
+                setActiveNav(navVideoStudio);
+                newJobSection.style.display = "none";
+                historySection.style.display = "none";
+                if (templateStudioSection) templateStudioSection.style.display = "none";
+                if (studioSection) studioSection.style.display = "none";
+                scheduleSection.style.display = "none";
+                if (settingsSection) settingsSection.style.display = "none";
+                if (resultSection) resultSection.classList.add("hidden");
+                if (videoStudioSection) videoStudioSection.style.display = "flex";
+
+                let activeJobId = window._currentActiveJobId || null;
+                if (!activeJobId) {
+                    try {
+                        const jobsRes = await fetch("/api/jobs").then((r) => r.json());
+                        if (jobsRes.jobs && jobsRes.jobs.length > 0) {
+                            activeJobId = jobsRes.jobs[0].id;
+                        }
+                    } catch (e) {
+                        console.warn("Failed to fetch latest job for video studio:", e);
+                    }
+                }
+                if (activeJobId && window.openVideoStudio) {
+                    await window.openVideoStudio(activeJobId);
+                }
+            });
+        }
+
         navHistory.addEventListener("click", (e) => {
             e.preventDefault();
             setActiveNav(navHistory);
             newJobSection.style.display = "block";
             historySection.style.display = "block";
             if (templateStudioSection) templateStudioSection.style.display = "none";
+            if (videoStudioSection) videoStudioSection.style.display = "none";
             if (studioSection) studioSection.style.display = "none";
             scheduleSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
@@ -2376,6 +2411,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 newJobSection.style.display = "none";
                 historySection.style.display = "none";
                 if (templateStudioSection) templateStudioSection.style.display = "none";
+                if (videoStudioSection) videoStudioSection.style.display = "none";
                 if (scheduleSection) scheduleSection.style.display = "none";
                 if (settingsSection) settingsSection.style.display = "none";
                 if (resultSection) resultSection.classList.add("hidden");
@@ -2390,6 +2426,7 @@ document.addEventListener("DOMContentLoaded", () => {
             newJobSection.style.display = "none";
             historySection.style.display = "none";
             if (templateStudioSection) templateStudioSection.style.display = "none";
+            if (videoStudioSection) videoStudioSection.style.display = "none";
             if (studioSection) studioSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
             if (resultSection) resultSection.classList.add("hidden");
@@ -2405,6 +2442,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 newJobSection.style.display = "none";
                 historySection.style.display = "none";
                 if (templateStudioSection) templateStudioSection.style.display = "none";
+                if (videoStudioSection) videoStudioSection.style.display = "none";
                 if (studioSection) studioSection.style.display = "none";
                 scheduleSection.style.display = "none";
                 if (resultSection) resultSection.classList.add("hidden");
@@ -2412,6 +2450,16 @@ document.addEventListener("DOMContentLoaded", () => {
                 await loadSettings();
             });
         }
+    }
+
+    const btnReplaceRec = document.getElementById("btn-replace-recording");
+    if (btnReplaceRec) {
+        btnReplaceRec.addEventListener("click", () => {
+            const uploadBox = document.getElementById("video-upload-box");
+            if (uploadBox) {
+                uploadBox.style.display = uploadBox.style.display === "none" ? "block" : "none";
+            }
+        });
     }
 
     async function loadScheduleContent() {

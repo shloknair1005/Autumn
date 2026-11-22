@@ -14,6 +14,7 @@ from services.gateway.routes_presets import router as presets_router
 from services.gateway.routes_regenerate import router as regenerate_router
 from services.gateway.routes_templates import router as templates_router
 from services.gateway.routes_infographics import router as infographics_router
+from services.gateway.routes_video import router as video_router
 
 app = FastAPI(title="gateway")
 
@@ -38,6 +39,7 @@ app.include_router(presets_router)
 app.include_router(regenerate_router)
 app.include_router(templates_router)
 app.include_router(infographics_router)
+app.include_router(video_router)
 
 static_dir = Path(__file__).resolve().parent / "static"
 if static_dir.exists():
