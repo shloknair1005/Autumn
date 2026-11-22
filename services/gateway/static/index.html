@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Autumn - Content Pipeline</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍂</text></svg>">
-    <link rel="stylesheet" href="/app.css?v=3">
-    <link rel="stylesheet" href="/template_studio.css?v=3">
-    <link rel="stylesheet" href="/video_studio.css?v=3">
+    <link rel="stylesheet" href="/app.css?v=4">
+    <link rel="stylesheet" href="/template_studio.css?v=4">
+    <link rel="stylesheet" href="/video_studio.css?v=4">
 </head>
 <body>
     <div class="app-layout">
@@ -610,11 +610,11 @@
                 <div class="video-topbar">
                     <div class="video-topbar-left">
                         <h2 class="video-title">🎬 Faceless Video Studio</h2>
-                        <span id="video-job-badge" class="video-job-badge">SELECT A JOB</span>
+                        <select id="video-job-select" class="field-select" style="max-width: 300px; font-size: 0.78rem; font-family: monospace;" title="Select Active Job"></select>
                     </div>
                     <div class="video-topbar-actions">
                         <button type="button" id="btn-replace-recording" class="btn-ctrl" style="font-size: 0.8rem;">
-                            🔄 Upload / Replace Recording
+                            🔄 Upload New / Replace Recording
                         </button>
                     </div>
                 </div>
@@ -645,7 +645,7 @@
                     <!-- Left: Video Player & Visual Scrubber Stage -->
                     <div class="video-stage-panel">
                         <div class="video-viewport">
-                            <video id="studio-video-element" class="video-element" playsinline></video>
+                            <video id="studio-video-element" class="video-element" controls playsinline></video>
                             <!-- Live Overlay Layer -->
                             <div id="video-overlay-layer" class="video-overlay-layer">
                                 <div id="video-overlay-card" class="overlay-graphic-card">
@@ -681,7 +681,11 @@
                     <div class="video-inspector-panel">
                         <div class="inspector-header">
                             <span>Overlay Cues</span>
-                            <button type="button" id="btn-save-video-cues" class="preset-btn" style="font-size: 0.74rem;">💾 Save</button>
+                            <div style="display: flex; gap: 6px;">
+                                <button type="button" id="btn-add-video-cue" class="preset-btn" style="font-size: 0.74rem;">➕ Add</button>
+                                <button type="button" id="btn-delete-video-cue" class="focus-clear-btn" style="font-size: 0.74rem;">🗑️ Del</button>
+                                <button type="button" id="btn-save-video-cues" class="preset-btn" style="font-size: 0.74rem; background: #059669; color: #fff;">💾 Save</button>
+                            </div>
                         </div>
 
                         <!-- Cues List -->
@@ -959,8 +963,8 @@
         </div>
     </div>
 
-    <script src="/app.js?v=3"></script>
-    <script src="/template_studio.js?v=3"></script>
-    <script src="/video_studio.js?v=3"></script>
+    <script src="/app.js?v=4"></script>
+    <script src="/template_studio.js?v=4"></script>
+    <script src="/video_studio.js?v=4"></script>
 </body>
 </html>
