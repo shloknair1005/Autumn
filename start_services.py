@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -25,6 +26,9 @@ logs_dir.mkdir(exist_ok=True)
 
 DETACHED_FLAGS = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
 
+env = os.environ.copy()
+env["PYTHONPATH"] = str(ROOT)
+
 for name, module, port in SERVICES:
     out = open(logs_dir / f"{name}.log", "w", encoding="utf-8")
     err = open(logs_dir / f"{name}_err.log", "w", encoding="utf-8")
@@ -32,6 +36,7 @@ for name, module, port in SERVICES:
     proc = subprocess.Popen(
         cmd,
         cwd=str(ROOT),
+        env=env,
         stdout=out,
         stderr=err,
         creationflags=DETACHED_FLAGS,
@@ -42,3 +47,17 @@ for name, module, port in SERVICES:
 
 (ROOT / ".pids").write_text("\n".join(pids), encoding="utf-8")
 print("All 9 services started successfully.")
+
+if __name__ == "__main__":
+    import time
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        for p in pids:
+            try:
+                subprocess.run(["taskkill", "/F", "/PID", p], capture_output=True)
+            except Exception:
+                pass
+
+
