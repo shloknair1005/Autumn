@@ -4,6 +4,7 @@ interactive timeline cues, and video streaming.
 
 import os
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -165,12 +166,13 @@ async def export_video_with_overlays(job_id: str, aspect_ratio: str = Query("16:
 
     try:
         output_file = composite_video_with_overlays(job_id, aspect_ratio=aspect_ratio)
+        ts = int(datetime.now(timezone.utc).timestamp())
         return {
             "status": "success",
             "job_id": job_id,
             "aspect_ratio": aspect_ratio,
             "filename": output_file.name,
-            "download_url": f"/api/jobs/{job_id}/video/download?aspect_ratio={aspect_ratio}",
+            "download_url": f"/api/jobs/{job_id}/video/download?aspect_ratio={aspect_ratio}&t={ts}",
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Video composition failed: {exc}")

@@ -159,9 +159,9 @@ def build_filtergraph_and_command(
 
     cmd = [ffmpeg_bin, "-y", "-i", str(input_video)]
 
-    # Add each overlay PNG as an input
+    # Add each overlay PNG as a looped input
     for png_path, _, _ in overlay_meta:
-        cmd.extend(["-i", str(png_path)])
+        cmd.extend(["-loop", "1", "-i", str(png_path)])
 
     filter_chains = []
 
@@ -194,10 +194,10 @@ def build_filtergraph_and_command(
         fade_out_d = 0.4
         fade_out_st = max(start_t, end_t - fade_out_d)
 
-        # Alpha fade in and fade out on the overlay input
+        # Alpha fade in and fade out on the looped overlay input
         fade_label = f"ov_fade{idx}"
         filter_chains.append(
-            f"[{inp_idx}:v]fade=t=in:st={start_t}:d={fade_in_d}:alpha=1,"
+            f"[{inp_idx}:v]format=rgba,fade=t=in:st={start_t}:d={fade_in_d}:alpha=1,"
             f"fade=t=out:st={fade_out_st}:d={fade_out_d}:alpha=1[{fade_label}]"
         )
 
@@ -219,6 +219,7 @@ def build_filtergraph_and_command(
         "-pix_fmt", "yuv420p",
         "-c:a", "aac",
         "-b:a", "192k",
+        "-shortest",
         "-movflags", "+faststart",
         str(output_video_path),
     ])
@@ -239,6 +240,7 @@ def composite_video_with_overlays(job_id: str, aspect_ratio: str = "16:9") -> Pa
     safe_ratio = "16x9" if aspect_ratio == "16:9" else "9x16"
     output_filename = f"autumn_{job_id[:8]}_{safe_ratio}.mp4"
     output_path = OUTPUT_DIR / output_filename
+    output_path.unlink(missing_ok=True)
 
     canvas_w = 1080 if aspect_ratio == "9:16" else 1920
     canvas_h = 1920 if aspect_ratio == "9:16" else 1080
