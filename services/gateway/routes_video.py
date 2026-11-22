@@ -7,10 +7,11 @@ import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from services.svc_video.compositor import composite_video_with_overlays
 from services.svc_video.transcribe_aligner import process_screen_recording_ingestion
 from shared.queries_jobs import get_job
 from shared.queries_video import (
@@ -134,7 +135,11 @@ async def stream_recording_video(job_id: str):
     if not recording or not recording.get("video_path"):
         raise HTTPException(status_code=404, detail="No video recording found for this job")
 
+    root_dir = Path(__file__).resolve().parent.parent.parent
     video_path = Path(recording["video_path"])
+    if not video_path.is_absolute():
+        video_path = root_dir / video_path
+
     if not video_path.exists():
         raise HTTPException(status_code=404, detail="Video file does not exist on disk")
 
@@ -145,3 +150,49 @@ async def stream_recording_video(job_id: str):
         media_type = "video/quicktime"
 
     return FileResponse(path=str(video_path), media_type=media_type)
+
+
+@router.post("/export")
+async def export_video_with_overlays(job_id: str, aspect_ratio: str = Query("16:9")):
+    """Composite timed infographic overlays onto recording using FFmpeg and return download URL."""
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found")
+
+    recording = get_video_recording(job_id)
+    if not recording:
+        raise HTTPException(status_code=400, detail="Cannot export video: No screen recording uploaded yet")
+
+    try:
+        output_file = composite_video_with_overlays(job_id, aspect_ratio=aspect_ratio)
+        return {
+            "status": "success",
+            "job_id": job_id,
+            "aspect_ratio": aspect_ratio,
+            "filename": output_file.name,
+            "download_url": f"/api/jobs/{job_id}/video/download?aspect_ratio={aspect_ratio}",
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Video composition failed: {exc}")
+
+
+@router.get("/download")
+async def download_composited_video(job_id: str, aspect_ratio: str = Query("16:9")):
+    """Download finalized MP4 with baked-in infographic overlays."""
+    root_dir = Path(__file__).resolve().parent.parent.parent
+    safe_ratio = "16x9" if aspect_ratio == "16:9" else "9x16"
+    expected_file = root_dir / "data" / "rendered_videos" / f"autumn_{job_id[:8]}_{safe_ratio}.mp4"
+
+    if not expected_file.exists():
+        # Render on-demand if not already generated
+        try:
+            expected_file = composite_video_with_overlays(job_id, aspect_ratio=aspect_ratio)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail=f"Failed to generate video: {exc}")
+
+    download_name = f"autumn_video_{aspect_ratio.replace(':', 'x')}.mp4"
+    return FileResponse(
+        path=str(expected_file),
+        media_type="video/mp4",
+        filename=download_name,
+    )

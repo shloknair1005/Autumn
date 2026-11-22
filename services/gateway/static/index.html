@@ -5,9 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Autumn - Content Pipeline</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍂</text></svg>">
-    <link rel="stylesheet" href="/app.css?v=4">
-    <link rel="stylesheet" href="/template_studio.css?v=4">
-    <link rel="stylesheet" href="/video_studio.css?v=4">
+    <link rel="stylesheet" href="/app.css?v=5">
+    <link rel="stylesheet" href="/template_studio.css?v=5">
+    <link rel="stylesheet" href="/video_studio.css?v=5">
 </head>
 <body>
     <div class="app-layout">
@@ -610,11 +610,18 @@
                 <div class="video-topbar">
                     <div class="video-topbar-left">
                         <h2 class="video-title">🎬 Faceless Video Studio</h2>
-                        <select id="video-job-select" class="field-select" style="max-width: 300px; font-size: 0.78rem; font-family: monospace;" title="Select Active Job"></select>
+                        <select id="video-job-select" class="field-select" style="max-width: 260px; font-size: 0.78rem; font-family: monospace;" title="Select Active Job"></select>
                     </div>
                     <div class="video-topbar-actions">
+                        <select id="video-export-ratio" class="field-select" style="font-size: 0.8rem; max-width: 230px;">
+                            <option value="16:9" selected>🖥️ 16:9 (YouTube / LinkedIn)</option>
+                            <option value="9:16">📱 9:16 Reel (IG / TikTok)</option>
+                        </select>
+                        <button type="button" id="btn-export-video" class="submit-btn" style="padding: 6px 14px; font-size: 0.8rem; font-weight: 600; background: #059669; color: #fff; display: inline-flex; align-items: center; gap: 6px;">
+                            <span>⬇️</span> Export Video with Overlays
+                        </button>
                         <button type="button" id="btn-replace-recording" class="btn-ctrl" style="font-size: 0.8rem;">
-                            🔄 Upload New / Replace Recording
+                            🔄 Replace Recording
                         </button>
                     </div>
                 </div>
@@ -963,8 +970,8 @@
         </div>
     </div>
 
-    <script src="/app.js?v=4"></script>
-    <script src="/template_studio.js?v=4"></script>
-    <script src="/video_studio.js?v=4"></script>
+    <script src="/app.js?v=5"></script>
+    <script src="/template_studio.js?v=5"></script>
+    <script src="/video_studio.js?v=5"></script>
 </body>
 </html>

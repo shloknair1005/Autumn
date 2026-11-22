@@ -130,6 +130,48 @@
       });
     }
 
+    const btnExportVideo = document.getElementById("btn-export-video");
+    const exportRatioSelect = document.getElementById("video-export-ratio");
+
+    if (btnExportVideo) {
+      btnExportVideo.addEventListener("click", async () => {
+        if (!state.jobId) return;
+        const ratio = (exportRatioSelect && exportRatioSelect.value) || "16:9";
+        const origText = btnExportVideo.innerHTML;
+        btnExportVideo.disabled = true;
+        btnExportVideo.innerHTML = "<span>⏳</span> Rendering with FFmpeg (0 Tokens)...";
+
+        try {
+          const res = await fetch(`/api/jobs/${state.jobId}/video/export?aspect_ratio=${encodeURIComponent(ratio)}`, {
+            method: "POST",
+          });
+          if (!res.ok) {
+            const err = await res.json();
+            throw new Error(err.detail || "Export failed");
+          }
+          const data = await res.json();
+          btnExportVideo.innerHTML = "<span>⬇️</span> Downloading MP4...";
+
+          const a = document.createElement("a");
+          a.href = data.download_url;
+          a.download = data.filename || `autumn_video_${ratio.replace(":", "x")}.mp4`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+
+          btnExportVideo.innerHTML = "<span>✅</span> Export Complete!";
+          setTimeout(() => {
+            btnExportVideo.disabled = false;
+            btnExportVideo.innerHTML = origText;
+          }, 2500);
+        } catch (err) {
+          alert(`Video export failed: ${err.message}`);
+          btnExportVideo.disabled = false;
+          btnExportVideo.innerHTML = origText;
+        }
+      });
+    }
+
     if (btnAddCue) {
       btnAddCue.addEventListener("click", addNewCueAtCurrentTime);
     }
