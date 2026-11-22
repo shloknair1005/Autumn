@@ -15,29 +15,52 @@
   };
 
   function initVideoStudio() {
-    const uploadDropzone = document.getElementById("video-upload-dropzone");
+    const uploadDropzone = document.getElementById("video-upload-box") || document.getElementById("video-upload-dropzone");
+    const btnBrowse = document.getElementById("btn-browse-video");
     const fileInput = document.getElementById("video-file-input");
     const videoEl = document.getElementById("studio-video-element");
     const btnPlayPause = document.getElementById("btn-video-playpause");
     const btnSaveCues = document.getElementById("btn-save-video-cues");
     const timelineRuler = document.getElementById("video-timeline-ruler");
 
+    const triggerFilePicker = (e) => {
+      if (e) e.stopPropagation();
+      if (fileInput) fileInput.click();
+    };
+
+    if (btnBrowse) {
+      btnBrowse.addEventListener("click", triggerFilePicker);
+    }
+
     if (uploadDropzone && fileInput) {
-      uploadDropzone.addEventListener("click", () => fileInput.click());
+      uploadDropzone.addEventListener("click", (e) => {
+        // Only trigger if not clicking a child button that handled it
+        if (e.target !== btnBrowse && !btnBrowse?.contains(e.target)) {
+          triggerFilePicker(e);
+        }
+      });
+
       uploadDropzone.addEventListener("dragover", (e) => {
         e.preventDefault();
+        e.stopPropagation();
         uploadDropzone.classList.add("drag-over");
       });
-      uploadDropzone.addEventListener("dragleave", () => {
+
+      uploadDropzone.addEventListener("dragleave", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
         uploadDropzone.classList.remove("drag-over");
       });
+
       uploadDropzone.addEventListener("drop", (e) => {
         e.preventDefault();
+        e.stopPropagation();
         uploadDropzone.classList.remove("drag-over");
-        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
           uploadRecording(e.dataTransfer.files[0]);
         }
       });
+
       fileInput.addEventListener("change", (e) => {
         if (e.target.files && e.target.files.length > 0) {
           uploadRecording(e.target.files[0]);
@@ -88,10 +111,25 @@
 
     // Attach property editor listeners
     setupPropertyEditor();
+
+    // Auto-resolve active job if not set
+    if (!state.jobId) {
+      fetch("/api/jobs")
+        .then((r) => r.json())
+        .then((data) => {
+          if (data.jobs && data.jobs.length > 0) {
+            state.jobId = data.jobs[0].id;
+            const badge = document.getElementById("video-job-badge");
+            if (badge) badge.textContent = `JOB: ${state.jobId.slice(0, 8)}...`;
+          }
+        })
+        .catch((e) => console.warn("Init auto job fetch error:", e));
+    }
   }
 
   async function openVideoStudio(jobId) {
     state.jobId = jobId;
+    initVideoStudio();
     const badge = document.getElementById("video-job-badge");
     if (badge) badge.textContent = `JOB: ${jobId.slice(0, 8)}...`;
 
@@ -127,6 +165,25 @@
 
   async function uploadRecording(file) {
     if (!state.jobId) {
+      // Auto-resolve active job
+      try {
+        const jobsRes = await fetch("/api/jobs").then((r) => r.json());
+        if (jobsRes.jobs && jobsRes.jobs.length > 0) {
+          state.jobId = jobsRes.jobs[0].id;
+        } else {
+          const newJob = await fetch("/api/jobs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ source_type: "text", source_value: "Faceless Screen Recording Job" }),
+          }).then((r) => r.json());
+          state.jobId = newJob.id;
+        }
+      } catch (e) {
+        console.warn("Failed to auto-resolve job:", e);
+      }
+    }
+
+    if (!state.jobId) {
       alert("Please select or start a job first!");
       return;
     }
@@ -134,42 +191,64 @@
     const uploadStatus = document.getElementById("video-upload-status");
     if (uploadStatus) {
       uploadStatus.style.display = "block";
-      uploadStatus.textContent = "Uploading screen recording (0% - may take a few moments)...";
+      uploadStatus.textContent = "Uploading screen recording (0%)...";
     }
 
     const formData = new FormData();
     formData.append("file", file);
 
-    try {
-      if (uploadStatus) uploadStatus.textContent = "Transcribing with local Whisper & aligning infographics (Zero Tokens)...";
-      const res = await fetch(`/api/jobs/${state.jobId}/video/upload-recording`, {
-        method: "POST",
-        body: formData,
-      });
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/jobs/${state.jobId}/video/upload-recording`, true);
 
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.detail || "Upload failed");
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && uploadStatus) {
+        const percent = Math.round((e.loaded / e.total) * 100);
+        if (percent < 100) {
+          uploadStatus.textContent = `Uploading screen recording (${percent}%)...`;
+        } else {
+          uploadStatus.textContent = `Transcribing audio with local Whisper & aligning infographics (Zero Tokens)...`;
+        }
       }
+    };
 
-      const data = await res.json();
-      state.recording = data.recording;
-      state.overlays = data.overlays;
-      state.duration = data.recording.duration || 30.0;
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const data = JSON.parse(xhr.responseText);
+          state.recording = data.recording;
+          state.overlays = data.overlays;
+          state.duration = data.recording.duration || 30.0;
 
-      if (uploadStatus) {
-        uploadStatus.textContent = "✅ Screen recording processed successfully!";
-        setTimeout(() => {
-          uploadStatus.style.display = "none";
-          openVideoStudio(state.jobId);
-        }, 800);
+          if (uploadStatus) {
+            uploadStatus.textContent = "✅ Screen recording processed successfully!";
+            setTimeout(() => {
+              uploadStatus.style.display = "none";
+              openVideoStudio(state.jobId);
+            }, 600);
+          } else {
+            openVideoStudio(state.jobId);
+          }
+        } catch (err) {
+          alert("Error parsing upload response: " + err.message);
+          if (uploadStatus) uploadStatus.style.display = "none";
+        }
       } else {
-        openVideoStudio(state.jobId);
+        let msg = "Upload failed";
+        try {
+          const err = JSON.parse(xhr.responseText);
+          msg = err.detail || msg;
+        } catch (e) {}
+        alert(`Recording upload failed: ${msg}`);
+        if (uploadStatus) uploadStatus.style.display = "none";
       }
-    } catch (err) {
-      alert(`Recording upload failed: ${err.message}`);
+    };
+
+    xhr.onerror = () => {
+      alert("Network error while uploading video recording.");
       if (uploadStatus) uploadStatus.style.display = "none";
-    }
+    };
+
+    xhr.send(formData);
   }
 
   function seekToTime(timeSec) {
