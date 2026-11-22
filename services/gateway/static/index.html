@@ -626,6 +626,25 @@
                     </div>
                 </div>
 
+                <!-- Export Success & Direct Download Banner -->
+                <div id="video-export-banner" style="display: none; background: #064e3b; border: 1px solid #10b981; border-radius: 8px; padding: 12px 18px; margin-bottom: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <span style="font-size: 1.3rem;">🎉</span>
+                        <div>
+                            <div style="font-weight: 700; color: #a7f3d0; font-size: 0.95rem;">Video Render Complete with Infographics Baked In!</div>
+                            <div style="color: #d1fae5; font-size: 0.78rem;" id="video-export-banner-details">Deterministic FFmpeg compilation finished (0 LLM tokens).</div>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <button type="button" id="btn-toggle-preview-mode" class="preset-btn" style="background: #0284c7; color: white; padding: 7px 14px; font-size: 0.8rem; font-weight: 600;">
+                            ▶️ Preview Exported Video in Player
+                        </button>
+                        <a id="btn-direct-download-video" class="submit-btn" style="background: #10b981; color: white; text-decoration: none; padding: 7px 16px; font-size: 0.8rem; font-weight: 700; display: inline-flex; align-items: center; gap: 6px;" href="#" download>
+                            <span>⬇️</span> Download Final MP4
+                        </a>
+                    </div>
+                </div>
+
                 <!-- 1. Upload Dropzone Box (Visible when no recording or when replacing) -->
                 <div id="video-upload-box" class="video-upload-card">
                     <div class="upload-icon">📹</div>
@@ -652,7 +671,7 @@
                     <!-- Left: Video Player & Visual Scrubber Stage -->
                     <div class="video-stage-panel">
                         <div class="video-viewport">
-                            <video id="studio-video-element" class="video-element" controls playsinline></video>
+                            <video id="studio-video-element" class="video-element" controls playsinline controlsList="nodownload"></video>
                             <!-- Live Overlay Layer -->
                             <div id="video-overlay-layer" class="video-overlay-layer">
                                 <div id="video-overlay-card" class="overlay-graphic-card">
@@ -972,6 +991,6 @@
 
     <script src="/app.js?v=6"></script>
     <script src="/template_studio.js?v=6"></script>
-    <script src="/video_studio.js?v=6"></script>
+    <script src="/video_studio.js?v=7"></script>
 </body>
 </html>

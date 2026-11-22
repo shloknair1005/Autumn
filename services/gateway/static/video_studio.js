@@ -15,6 +15,8 @@
     currentTime: 0.0,
     isPlaying: false,
     saveTimeout: null,
+    isPreviewingExported: false,
+    lastExportUrl: null,
   };
 
   function initVideoStudio() {
@@ -132,6 +134,40 @@
 
     const btnExportVideo = document.getElementById("btn-export-video");
     const exportRatioSelect = document.getElementById("video-export-ratio");
+    const exportBanner = document.getElementById("video-export-banner");
+    const btnDirectDownload = document.getElementById("btn-direct-download-video");
+    const btnTogglePreview = document.getElementById("btn-toggle-preview-mode");
+
+    if (btnTogglePreview) {
+      btnTogglePreview.addEventListener("click", () => {
+        const overlayLayer = document.getElementById("video-overlay-layer");
+        if (!state.isPreviewingExported) {
+          // Switch to playing composited video with baked-in overlays
+          if (!state.lastExportUrl) return;
+          state.isPreviewingExported = true;
+          if (videoEl) {
+            videoEl.src = state.lastExportUrl;
+            videoEl.load();
+            videoEl.play().catch(() => {});
+          }
+          if (overlayLayer) overlayLayer.style.display = "none";
+          btnTogglePreview.textContent = "✏️ Switch Back to Edit Mode";
+          btnTogglePreview.style.background = "#d97706";
+        } else {
+          // Switch back to raw stream + live editing overlay layer
+          state.isPreviewingExported = false;
+          if (videoEl && state.jobId) {
+            videoEl.src = `/api/jobs/${state.jobId}/video/stream`;
+            videoEl.load();
+            videoEl.currentTime = state.currentTime;
+          }
+          if (overlayLayer) overlayLayer.style.display = "block";
+          btnTogglePreview.textContent = "▶️ Preview Exported Video in Player";
+          btnTogglePreview.style.background = "#0284c7";
+          checkActiveOverlays(state.currentTime);
+        }
+      });
+    }
 
     if (btnExportVideo) {
       btnExportVideo.addEventListener("click", async () => {
@@ -150,20 +186,27 @@
             throw new Error(err.detail || "Export failed");
           }
           const data = await res.json();
-          btnExportVideo.innerHTML = "<span>⬇️</span> Downloading MP4...";
+          state.lastExportUrl = data.download_url;
 
-          const a = document.createElement("a");
-          a.href = data.download_url;
-          a.download = data.filename || `autumn_video_${ratio.replace(":", "x")}.mp4`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
+          // Reveal success banner with direct download button and preview toggle
+          if (exportBanner) exportBanner.style.display = "flex";
+          if (btnDirectDownload) {
+            btnDirectDownload.href = data.download_url;
+            btnDirectDownload.download = data.filename || `autumn_video_${ratio.replace(":", "x")}.mp4`;
+          }
+          const bannerDetails = document.getElementById("video-export-banner-details");
+          if (bannerDetails) {
+            bannerDetails.textContent = `Aspect ratio: ${ratio} • Overlays baked into video track (zero tokens).`;
+          }
+
+          // Trigger browser download via window.location.assign for reliable delivery
+          window.location.assign(data.download_url);
 
           btnExportVideo.innerHTML = "<span>✅</span> Export Complete!";
           setTimeout(() => {
             btnExportVideo.disabled = false;
             btnExportVideo.innerHTML = origText;
-          }, 2500);
+          }, 3000);
         } catch (err) {
           alert(`Video export failed: ${err.message}`);
           btnExportVideo.disabled = false;
@@ -231,6 +274,12 @@
       state.recording = res.recording || null;
       state.overlays = res.overlays || [];
       state.duration = (state.recording && state.recording.duration) || 10.0;
+      state.isPreviewingExported = false;
+
+      const exportBanner = document.getElementById("video-export-banner");
+      if (exportBanner) exportBanner.style.display = "none";
+      const overlayLayer = document.getElementById("video-overlay-layer");
+      if (overlayLayer) overlayLayer.style.display = "block";
 
       const uploadBox = document.getElementById("video-upload-box");
       const workspaceBox = document.getElementById("video-workspace-box");

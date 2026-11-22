@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import imageio_ffmpeg
 from PIL import Image, ImageDraw, ImageFont
 
+from services.svc_images.infographics import get_font
 from shared.queries_video import get_video_recording, list_video_overlays
 
 logger = logging.getLogger("svc_video.compositor")
@@ -30,6 +31,35 @@ def get_ffmpeg_exe() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
+def _resolve_existing_infographic_file(cue: Dict[str, Any]) -> Optional[Path]:
+    """Check if the cue or its parent job has an existing infographic PNG image."""
+    for key in ("image_path", "infographic_path"):
+        raw_path = cue.get(key)
+        if raw_path:
+            p = Path(raw_path)
+            if not p.is_absolute():
+                p = ROOT_DIR / p
+            if p.exists() and p.is_file():
+                return p
+
+    job_id = cue.get("job_id")
+    if job_id:
+        job_dir = ROOT_DIR / "data" / "jobs" / job_id
+        if job_dir.exists():
+            idx = cue.get("infographic_index", 0) + 1
+            candidate = job_dir / f"infographic_{idx:02d}.png"
+            if candidate.exists():
+                return candidate
+            any_infogs = sorted(job_dir.glob("infographic_*.png"))
+            if any_infogs:
+                return any_infogs[0]
+            any_slides = sorted(job_dir.glob("carousel_linkedin/slide_*.png"))
+            if any_slides:
+                return any_slides[0]
+
+    return None
+
+
 def render_overlay_graphic_image(
     cue: Dict[str, Any],
     output_path: Path,
@@ -41,14 +71,14 @@ def render_overlay_graphic_image(
 
     # Sizing based on layout placement
     if placement in ("fullscreen_focus", "fullscreen"):
-        card_w = min(1200, int(canvas_w * 0.75))
-        card_h = min(680, int(canvas_h * 0.70))
+        card_w = min(1360, int(canvas_w * 0.80))
+        card_h = min(720, int(canvas_h * 0.74))
     elif placement in ("dock_bottom", "dock_top"):
-        card_w = min(1300, int(canvas_w * 0.85))
-        card_h = min(360, int(canvas_h * 0.32))
+        card_w = min(1440, int(canvas_w * 0.88))
+        card_h = min(360, int(canvas_h * 0.33))
     else:  # Corner PiP
-        card_w = min(620, int(canvas_w * 0.42))
-        card_h = min(340, int(canvas_h * 0.35))
+        card_w = min(680, int(canvas_w * 0.44))
+        card_h = min(380, int(canvas_h * 0.38))
 
     # Ensure even dimensions for FFmpeg
     card_w = card_w - (card_w % 2)
@@ -57,58 +87,108 @@ def render_overlay_graphic_image(
     img = Image.new("RGBA", (card_w, card_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # 1. Outer Card Background
-    card_bg = (10, 15, 26, 240)       # Dark Slate 95% opacity
-    card_border = (56, 189, 248, 255) # Electric Sky Blue
-    draw.rounded_rectangle([2, 2, card_w - 3, card_h - 3], radius=16, fill=card_bg, outline=card_border, width=2)
+    # 1. Outer Card Background: Dark slate with electric sky blue border
+    card_bg = (15, 23, 42, 245)        # Slate-900 (96% opacity)
+    card_border = (56, 189, 248, 255)  # Electric Sky Blue
+    draw.rounded_rectangle([2, 2, card_w - 3, card_h - 3], radius=18, fill=card_bg, outline=card_border, width=3)
+
+    # Check for pre-existing graphic asset
+    existing_img_file = _resolve_existing_infographic_file(cue)
+    if existing_img_file:
+        try:
+            with Image.open(str(existing_img_file)) as source_asset:
+                source_asset = source_asset.convert("RGBA")
+                max_content_w = card_w - 48
+                max_content_h = card_h - 70
+
+                aspect = source_asset.width / source_asset.height
+                if max_content_w / max_content_h > aspect:
+                    target_h = max_content_h
+                    target_w = int(target_h * aspect)
+                else:
+                    target_w = max_content_w
+                    target_h = int(target_w / aspect)
+
+                resized_asset = source_asset.resize((target_w, target_h), Image.Resampling.LANCZOS)
+                paste_x = (card_w - target_w) // 2
+                paste_y = 50 + (max_content_h - target_h) // 2
+                img.paste(resized_asset, (paste_x, paste_y), resized_asset)
+
+                # Header badge
+                font_badge = get_font(size=14, bold=True)
+                draw.rounded_rectangle([24, 14, 230, 40], radius=6, fill=(2, 132, 199, 220), outline=(56, 189, 248, 255), width=1)
+                draw.text((34, 18), "AUTUMN INFOGRAPHIC", fill=(255, 255, 255, 255), font=font_badge)
+
+                title = cue.get("title") or cue.get("custom_label") or "System Architecture"
+                font_title = get_font(size=18, bold=True)
+                draw.text((246, 17), title[:55], fill=(248, 250, 252, 255), font=font_title)
+
+                img.save(str(output_path), format="PNG")
+                return output_path, card_w, card_h
+        except Exception as e:
+            logger.warning(f"Could not composite existing infographic file {existing_img_file}: {e}")
+
+    # Fallback to rich code-rendered architectural card
+    font_badge = get_font(size=13, bold=True)
+    font_title = get_font(size=22 if card_h <= 360 else 26, bold=True)
+    font_node_tag = get_font(size=12, mono=True)
+    font_node_title = get_font(size=16 if card_h <= 360 else 18, bold=True)
+    font_metric = get_font(size=12, mono=True)
 
     # 2. Header
-    title = cue.get("title") or cue.get("custom_label") or "System Architecture"
-    archetype = (cue.get("archetype") or cue.get("infographic_id") or "TOPOLOGY").upper()
+    header_y = 18
+    badge_label = f"INFOGRAPHIC: {(cue.get('archetype') or 'TOPOLOGY').upper()}"
+    draw.rounded_rectangle([24, header_y, 240, header_y + 26], radius=6, fill=(2, 132, 199, 220), outline=(56, 189, 248, 255), width=1)
+    draw.text((34, header_y + 4), badge_label, fill=(255, 255, 255, 255), font=font_badge)
 
-    header_y = 16
-    draw.text((24, header_y), f"⚡ {archetype} INFOGRAPHIC", fill=(56, 189, 248, 255))
-    draw.text((card_w - 200, header_y), "CODE-RENDERED", fill=(148, 163, 184, 255))
+    draw.text((card_w - 170, header_y + 4), "CODE-RENDERED", fill=(148, 163, 184, 255), font=font_badge)
 
     # Title
-    draw.text((24, header_y + 26), title[:50], fill=(248, 250, 252, 255))
+    title = cue.get("title") or cue.get("custom_label") or "System Architecture"
+    draw.text((24, header_y + 36), title[:65], fill=(248, 250, 252, 255), font=font_title)
 
     # 3. Architectural Diagram Nodes
-    diagram_top = header_y + 64
-    diagram_height = card_h - diagram_top - 46
-
-    node_w = max(100, int((card_w - 120) / 3))
-    node_h = max(60, min(100, diagram_height - 20))
+    diagram_top = header_y + 76
+    diagram_height = card_h - diagram_top - 44
+    node_w = max(130, int((card_w - 160) / 3))
+    node_h = max(70, min(110, diagram_height - 10))
     node_y = diagram_top + (diagram_height - node_h) // 2
 
     nodes = [
-        ("INGESTION", "API Gateway", (2, 132, 199, 255)),
-        ("EXECUTION", "Worker Pool", (13, 148, 136, 255)),
-        ("PERSISTENCE", "State Store", (99, 102, 241, 255)),
+        ("INGESTION", "API Gateway", "99.99% Uptime", (2, 132, 199, 255)),
+        ("PROCESSING", "Worker Pool", "Auto-Scaled 12x", (16, 185, 129, 255)),
+        ("PERSISTENCE", "State Store", "< 2ms Latency", (168, 85, 247, 255)),
     ]
 
-    for i, (tag, name, color) in enumerate(nodes):
-        node_x = 24 + i * (node_w + 36)
+    for i, (tag, name, subtext, color) in enumerate(nodes):
+        node_x = 24 + i * (node_w + 48)
         draw.rounded_rectangle(
             [node_x, node_y, node_x + node_w, node_y + node_h],
-            radius=10,
-            fill=(15, 23, 42, 255),
+            radius=12,
+            fill=(30, 41, 59, 255),
             outline=color,
             width=2,
         )
-        draw.text((node_x + 12, node_y + 12), tag, fill=(148, 163, 184, 255))
-        draw.text((node_x + 12, node_y + 34), name, fill=(248, 250, 252, 255))
+        draw.text((node_x + 16, node_y + 12), tag, fill=color, font=font_node_tag)
+        draw.text((node_x + 16, node_y + 34), name, fill=(248, 250, 252, 255), font=font_node_title)
+        draw.text((node_x + 16, node_y + 60), subtext, fill=(148, 163, 184, 255), font=font_metric)
 
-        # Arrow connector between nodes
+        # Vector arrow connector (geometry line + solid arrow head)
         if i < len(nodes) - 1:
-            arrow_x = node_x + node_w + 8
-            arrow_y = node_y + (node_h // 2) - 8
-            draw.text((arrow_x, arrow_y), "➔", fill=(56, 189, 248, 255))
+            arrow_start_x = node_x + node_w + 6
+            arrow_end_x = arrow_start_x + 36
+            arrow_mid_y = node_y + (node_h // 2)
+
+            draw.line([(arrow_start_x, arrow_mid_y), (arrow_end_x, arrow_mid_y)], fill=(56, 189, 248, 255), width=3)
+            draw.polygon([
+                (arrow_end_x, arrow_mid_y),
+                (arrow_end_x - 8, arrow_mid_y - 6),
+                (arrow_end_x - 8, arrow_mid_y + 6),
+            ], fill=(56, 189, 248, 255))
 
     # 4. Metrics Footer
-    footer_y = card_h - 32
-    metrics_text = "Throughput: 140k msg/s • Latency: P99 < 12ms • Zero LLM Tokens"
-    draw.text((24, footer_y), metrics_text, fill=(100, 116, 139, 255))
+    footer_y = card_h - 30
+    draw.text((24, footer_y), "Autumn Pipeline Metrics: 140k msg/s | P99 < 12ms | Zero LLM Tokens", fill=(100, 116, 139, 255), font=font_metric)
 
     img.save(str(output_path), format="PNG")
     return output_path, card_w, card_h

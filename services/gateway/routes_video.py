@@ -179,13 +179,17 @@ async def export_video_with_overlays(job_id: str, aspect_ratio: str = Query("16:
 
 
 @router.get("/download")
-async def download_composited_video(job_id: str, aspect_ratio: str = Query("16:9")):
+async def download_composited_video(
+    job_id: str,
+    aspect_ratio: str = Query("16:9"),
+    force_render: bool = Query(False),
+):
     """Download finalized MP4 with baked-in infographic overlays."""
     root_dir = Path(__file__).resolve().parent.parent.parent
     safe_ratio = "16x9" if aspect_ratio == "16:9" else "9x16"
     expected_file = root_dir / "data" / "rendered_videos" / f"autumn_{job_id[:8]}_{safe_ratio}.mp4"
 
-    if not expected_file.exists():
+    if force_render or not expected_file.exists():
         # Render on-demand if not already generated
         try:
             expected_file = composite_video_with_overlays(job_id, aspect_ratio=aspect_ratio)
@@ -197,4 +201,10 @@ async def download_composited_video(job_id: str, aspect_ratio: str = Query("16:9
         path=str(expected_file),
         media_type="video/mp4",
         filename=download_name,
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
     )
+
