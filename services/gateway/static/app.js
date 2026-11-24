@@ -618,6 +618,7 @@ document.addEventListener("DOMContentLoaded", () => {
     // View content item
     async function viewJobContent(jobId) {
         window._currentViewingJobId = jobId;
+        window._currentActiveJobId = jobId;
         try {
             const [res, regenRes] = await Promise.all([
                 fetch(`/api/content/${jobId}`),
@@ -2379,7 +2380,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (templateStudioSection) templateStudioSection.style.display = "flex";
 
                 // Auto-load latest job or current job if available
-                let activeJobId = window._currentActiveJobId || null;
+                let activeJobId = window._currentViewingJobId || window._currentActiveJobId || null;
                 if (!activeJobId) {
                     try {
                         const jobsRes = await fetch("/api/jobs").then((r) => r.json());
@@ -2409,7 +2410,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (resultSection) resultSection.classList.add("hidden");
                 if (videoStudioSection) videoStudioSection.style.display = "flex";
 
-                let activeJobId = window._currentActiveJobId || null;
+                let activeJobId = window._currentViewingJobId || window._currentActiveJobId || null;
                 if (!activeJobId) {
                     try {
                         const jobsRes = await fetch("/api/jobs").then((r) => r.json());

@@ -491,6 +491,19 @@ def finish_node(state: JobGraphState) -> Dict[str, Any]:
     job_id = state["job_id"]
     update_job_status(job_id, "complete")
     add_log(job_id, "Job orchestration complete")
+
+    # Eagerly synthesize candidate drafts across all templates in the background
+    try:
+        import threading
+        threading.Thread(
+            target=synthesize_all_templates_parallel,
+            args=(job_id,),
+            daemon=True,
+            name=f"precompute-{job_id[:8]}",
+        ).start()
+    except Exception as e:
+        logger.warning(f"Failed to auto-trigger precompute for job {job_id}: {e}")
+
     return {"status": "complete"}
 
 

@@ -124,6 +124,17 @@
       btnResetDraft.addEventListener("click", resetStudioDraft);
     }
 
+    // Job Selector Dropdown
+    const jobSelect = document.getElementById("studio-job-select");
+    if (jobSelect) {
+      jobSelect.addEventListener("change", (e) => {
+        const selectedId = e.target.value;
+        if (selectedId && selectedId !== state.jobId) {
+          openTemplateStudio(selectedId);
+        }
+      });
+    }
+
     // GitHub Code Source Modal Wiring
     const btnGhModal = document.getElementById("btn-studio-github-modal");
     const ghModal = document.getElementById("studio-github-modal");
@@ -235,6 +246,24 @@
 
   let pollInterval = null;
 
+  async function populateJobSelect(currentJobId) {
+    const select = document.getElementById("studio-job-select");
+    if (!select) return;
+    try {
+      const res = await fetch("/api/jobs").then((r) => r.json());
+      const jobs = res.jobs || [];
+      select.innerHTML = jobs
+        .map((j) => {
+          const dateStr = j.created_at ? new Date(j.created_at).toLocaleTimeString() : "";
+          const snippet = (j.source_value || "").slice(0, 30);
+          return `<option value="${j.id}" ${j.id === currentJobId ? "selected" : ""}>${j.id.slice(0, 8)} - ${snippet} (${dateStr})</option>`;
+        })
+        .join("");
+    } catch (e) {
+      console.warn("Failed to populate job select:", e);
+    }
+  }
+
   async function pollDrafts(jobId) {
     if (!jobId) return;
     try {
@@ -248,10 +277,24 @@
         renderCatalog();
 
         // If current template now has preview, render it
-        const currentDraft = state.draftsMap.get(`${state.currentFormat}:${state.currentTemplateId}`);
+        let currentDraft = state.customDraftsMap.get(`${state.currentFormat}:${state.currentTemplateId}`) || state.draftsMap.get(`${state.currentFormat}:${state.currentTemplateId}`);
+        
+        // If current template draft is still missing, auto-fallback to any ready draft in current format
+        if (!currentDraft) {
+          const readyDraftInFormat = drafts.find((d) => d.format === state.currentFormat);
+          if (readyDraftInFormat) {
+            state.currentTemplateId = readyDraftInFormat.template_id;
+            currentDraft = readyDraftInFormat;
+            renderCatalog();
+          }
+        }
+
         if (currentDraft && currentDraft.preview_html) {
           const iframe = document.getElementById("studio-preview-iframe");
           if (iframe && iframe.srcdoc !== currentDraft.preview_html) {
+            iframe.onload = () => {
+              applyStudioEditModeToIframe();
+            };
             iframe.srcdoc = currentDraft.preview_html;
           }
           if (state.currentFormat === "carousel") {
@@ -286,6 +329,8 @@
     const badge = document.getElementById("studio-job-badge");
     if (badge) badge.textContent = `JOB: ${jobId.slice(0, 8)}...`;
 
+    populateJobSelect(jobId);
+
     // Fetch job details and drafts
     try {
       const [jobRes, draftsRes] = await Promise.all([
@@ -304,6 +349,22 @@
       populateExecutiveSummary(jobRes);
       renderCatalog();
 
+      // Trigger precomputation immediately if drafts are incomplete (< 9)
+      if (drafts.length < 9) {
+        fetch(`/api/jobs/${jobId}/precompute`, { method: "POST" }).catch((err) => {
+          console.warn("Auto-trigger precomputation error:", err);
+        });
+        if (!pollInterval) {
+          pollInterval = setInterval(() => pollDrafts(jobId), 1500);
+          setTimeout(() => {
+            if (pollInterval) {
+              clearInterval(pollInterval);
+              pollInterval = null;
+            }
+          }, 45000);
+        }
+      }
+
       // Default template selection
       const firstCarouselDraft = drafts.find((d) => d.format === "carousel");
       if (firstCarouselDraft) {
@@ -312,17 +373,6 @@
         selectTemplate(drafts[0].format, drafts[0].template_id);
       } else {
         selectTemplate("carousel", "bold_editorial");
-      }
-
-      // If drafts are still synthesizing (less than 9), poll periodically
-      if (drafts.length < 9) {
-        pollInterval = setInterval(() => pollDrafts(jobId), 1500);
-        setTimeout(() => {
-          if (pollInterval) {
-            clearInterval(pollInterval);
-            pollInterval = null;
-          }
-        }, 45000);
       }
     } catch (err) {
       console.error("Failed to load template studio data:", err);
@@ -431,10 +481,10 @@
 
     if (draft && draft.preview_html) {
       // 0ms INSTANT SWITCHING VIA SRCDOC
-      iframe.srcdoc = draft.preview_html;
       iframe.onload = () => {
         applyStudioEditModeToIframe();
       };
+      iframe.srcdoc = draft.preview_html;
 
       // Update slide counts if carousel
       if (format === "carousel") {
@@ -444,9 +494,23 @@
         updateStepper();
       }
     } else {
-      iframe.srcdoc = `<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:sans-serif;color:#64748b;">Loading live preview for ${meta.name}...</div>`;
+      iframe.srcdoc = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;font-family:system-ui,-apple-system,sans-serif;color:#94a3b8;gap:12px;background:#090d16;">
+        <div style="width:28px;height:28px;border:3px solid #334155;border-top-color:#0d9488;border-radius:50%;animation:spin 1s linear infinite;"></div>
+        <div style="font-size:0.95rem;font-weight:600;color:#f8fafc;">Synthesizing ${meta.name}...</div>
+        <div style="font-size:0.8rem;color:#64748b;">Code-rendered zero-token preview generating in background</div>
+        <style>@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }</style>
+      </div>`;
       if (state.jobId) {
-        pollDrafts(state.jobId);
+        fetch(`/api/jobs/${state.jobId}/precompute`, { method: "POST" }).catch(() => {});
+        if (!pollInterval) {
+          pollInterval = setInterval(() => pollDrafts(state.jobId), 1500);
+          setTimeout(() => {
+            if (pollInterval) {
+              clearInterval(pollInterval);
+              pollInterval = null;
+            }
+          }, 45000);
+        }
       }
     }
   }
