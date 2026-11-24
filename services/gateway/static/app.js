@@ -558,11 +558,14 @@ document.addEventListener("DOMContentLoaded", () => {
                 }
 
                 const selector = type === "carousel"
-                    ? "h1, h2, h3, p, li, span.font-bold, .text-center div, .slide-headline, .slide-kicker"
-                    : "h1, h2, h3, p, li, blockquote, .tldr-summary-text, .section-heading, .section-kicker";
+                    ? "h1, h2, h3, h4, p, li, span.font-bold, .text-center div, .slide-headline, .slide-kicker, .slide-subtitle, .highlight, .highlight-box, .stat-number, .stat-label, .stat-delta, .quote-body, .quote-author, .quote-cite, .milestone-title, .milestone-desc, .journey-step, .kicker-badge, .badge, .node-label, .node-title, .node-sub, .node-desc, .comp-title, .comp-desc, .layer-title, .pillar-title, .rule-title, .rule-desc, .anti-pattern-item, .matrix-cell-title, .matrix-cell-desc, .takeaway-text, .step-badge, .step-title, .step-desc, .metric-pill, .summary-quote, .editorial-red-box, .font-editorial-condensed, [data-field]"
+                    : "h1, h2, h3, p, li, blockquote, .tldr-summary-text, .section-heading, .section-kicker, [data-field]";
 
                 doc.querySelectorAll(selector).forEach(el => {
+                    // Do not make entire slide wrappers editable
+                    if (el.classList.contains("editorial-slide") || el.classList.contains("slide-card") || el.id?.startsWith("slide-")) return;
                     el.setAttribute("contenteditable", "true");
+                    el.setAttribute("spellcheck", "false");
                 });
 
                 doc.addEventListener("focusin", (ev) => {
@@ -2019,13 +2022,32 @@ document.addEventListener("DOMContentLoaded", () => {
                     const slides = [];
                     const slideCards = doc.querySelectorAll(".editorial-slide, [id^='slide-'], .slide-card, .deck-slide, section");
                     slideCards.forEach((sCard, sIdx) => {
-                        const headline = (sCard.querySelector("h2, h3, .font-extrabold, .font-bold")?.innerText || "").trim();
+                        const headline = (sCard.querySelector("[data-field='headline'], [data-field='title'], h2, h3, .font-extrabold, .font-bold")?.innerText || "").trim();
+                        const kicker = (sCard.querySelector("[data-field='kicker']")?.innerText || "").trim();
                         const bullets = Array.from(sCard.querySelectorAll("li, p, .text-stone-800, .text-xs, span")).map(el => el.innerText.trim()).filter(Boolean);
+                        
+                        // Extract all annotated data-field elements
+                        const customFields = {};
+                        sCard.querySelectorAll("[data-field]").forEach(el => {
+                            const fieldName = el.getAttribute("data-field");
+                            const subIdx = el.getAttribute("data-sub-idx");
+                            const textVal = el.innerText.trim();
+                            if (subIdx !== null && subIdx !== undefined) {
+                                if (!customFields[fieldName]) customFields[fieldName] = [];
+                                const idxNum = parseInt(subIdx, 10);
+                                customFields[fieldName][idxNum] = textVal;
+                            } else {
+                                customFields[fieldName] = textVal;
+                            }
+                        });
+
                         slides.push({
                             n: sIdx + 1,
                             title: headline || `Slide ${sIdx + 1}`,
                             headline: headline || `Slide ${sIdx + 1}`,
-                            bullets: bullets.slice(0, 8)
+                            kicker: kicker || undefined,
+                            bullets: bullets.slice(0, 12),
+                            custom_fields: customFields
                         });
                     });
 
@@ -2223,6 +2245,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 one_pager_archetype: onePagerArchetypeSelect?.value || "auto"
             }
         };
+        const ghInput = document.getElementById("input-github-repo");
+        const ghUrl = ghInput?.value?.trim() || "";
+        if (ghUrl) {
+            payload.github_repo_url = ghUrl;
+            payload.options.github_repo_url = ghUrl;
+        }
+
         if (focusHashtags && focusHashtags.length > 0) {
             payload.focus_hashtags = focusHashtags;
         }
@@ -2263,6 +2292,12 @@ document.addEventListener("DOMContentLoaded", () => {
         formData.append("include_infographics", includeInfographics !== false ? "true" : "false");
         formData.append("infographic_count", document.getElementById("infographic-count-select")?.value || "auto");
         formData.append("one_pager_archetype", onePagerArchetypeSelect?.value || "auto");
+        const ghInput = document.getElementById("input-github-repo");
+        const ghUrl = ghInput?.value?.trim() || "";
+        if (ghUrl) {
+            formData.append("github_repo_url", ghUrl);
+        }
+
         if (focusHashtags && focusHashtags.length > 0) {
             formData.append("focus_hashtags", JSON.stringify(focusHashtags));
         }

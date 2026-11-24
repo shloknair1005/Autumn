@@ -10,6 +10,8 @@
     allJobs: [],
     recording: null,
     overlays: [],
+    waveform: [],
+    transcript: [],
     selectedOverlayId: null,
     duration: 30.0,
     currentTime: 0.0,
@@ -18,6 +20,8 @@
     isPreviewingExported: false,
     lastExportUrl: null,
   };
+
+  let activeDrag = null;
 
   function initVideoStudio() {
     if (isInitialized) return;
@@ -34,6 +38,11 @@
     const timelineRuler = document.getElementById("video-timeline-ruler");
     const jobSelect = document.getElementById("video-job-select");
     const btnReplaceRec = document.getElementById("btn-replace-recording");
+    const btnToggleSafeZones = document.getElementById("btn-toggle-safe-zones");
+    const safeZoneOverlay = document.getElementById("video-safe-zone-overlay");
+    const btnOpenAssetPicker = document.getElementById("btn-open-asset-picker");
+    const btnCloseAssetPicker = document.getElementById("btn-close-asset-picker");
+    const diagramModal = document.getElementById("diagram-picker-modal");
 
     const triggerFilePicker = (e) => {
       if (e) e.stopPropagation();
@@ -88,12 +97,43 @@
       });
     }
 
+    if (btnToggleSafeZones && safeZoneOverlay) {
+      btnToggleSafeZones.addEventListener("click", () => {
+        const isHidden = safeZoneOverlay.style.display === "none" || !safeZoneOverlay.style.display;
+        safeZoneOverlay.style.display = isHidden ? "flex" : "none";
+        btnToggleSafeZones.style.background = isHidden ? "#0284c7" : "";
+        btnToggleSafeZones.style.color = isHidden ? "#fff" : "";
+      });
+    }
+
+    if (btnOpenAssetPicker) {
+      btnOpenAssetPicker.addEventListener("click", () => {
+        if (!state.selectedOverlayId && state.overlays.length > 0) {
+          selectOverlay(state.overlays[0].id);
+        }
+        if (diagramModal) diagramModal.style.display = "flex";
+        loadAvailableDiagramAssets();
+      });
+    }
+
+    if (btnCloseAssetPicker && diagramModal) {
+      btnCloseAssetPicker.addEventListener("click", () => {
+        diagramModal.style.display = "none";
+      });
+      diagramModal.addEventListener("click", (e) => {
+        if (e.target === diagramModal) {
+          diagramModal.style.display = "none";
+        }
+      });
+    }
+
     if (videoEl) {
       videoEl.addEventListener("timeupdate", onVideoTimeUpdate);
       videoEl.addEventListener("loadedmetadata", () => {
         if (videoEl.duration && !isNaN(videoEl.duration)) {
           state.duration = videoEl.duration;
           renderTimelineCues();
+          renderWaveform();
         }
       });
       videoEl.addEventListener("play", () => {
@@ -119,12 +159,17 @@
 
     if (timelineRuler) {
       timelineRuler.addEventListener("click", (e) => {
+        if (activeDrag && activeDrag.moved) return;
         const rect = timelineRuler.getBoundingClientRect();
         const clickRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         const seekTime = clickRatio * state.duration;
         seekToTime(seekTime);
       });
     }
+
+    window.addEventListener("resize", () => {
+      renderWaveform();
+    });
 
     if (btnSaveCues) {
       btnSaveCues.addEventListener("click", () => {
@@ -142,7 +187,6 @@
       btnTogglePreview.addEventListener("click", () => {
         const overlayLayer = document.getElementById("video-overlay-layer");
         if (!state.isPreviewingExported) {
-          // Switch to playing composited video with baked-in overlays
           if (!state.lastExportUrl) return;
           state.isPreviewingExported = true;
           if (videoEl) {
@@ -154,7 +198,6 @@
           btnTogglePreview.textContent = "✏️ Switch Back to Edit Mode";
           btnTogglePreview.style.background = "#d97706";
         } else {
-          // Switch back to raw stream + live editing overlay layer
           state.isPreviewingExported = false;
           if (videoEl && state.jobId) {
             videoEl.src = `/api/jobs/${state.jobId}/video/stream`;
@@ -173,14 +216,18 @@
       btnExportVideo.addEventListener("click", async () => {
         if (!state.jobId) return;
         const ratio = (exportRatioSelect && exportRatioSelect.value) || "16:9";
+        const burnSubtitles = document.getElementById("chk-burn-subtitles")?.checked ?? true;
+        const enableSfx = document.getElementById("chk-enable-sfx")?.checked ?? true;
+
         const origText = btnExportVideo.innerHTML;
         btnExportVideo.disabled = true;
         btnExportVideo.innerHTML = "<span>⏳</span> Rendering with FFmpeg (0 Tokens)...";
 
         try {
-          const res = await fetch(`/api/jobs/${state.jobId}/video/export?aspect_ratio=${encodeURIComponent(ratio)}`, {
-            method: "POST",
-          });
+          const res = await fetch(
+            `/api/jobs/${state.jobId}/video/export?aspect_ratio=${encodeURIComponent(ratio)}&burn_subtitles=${burnSubtitles}&enable_sfx=${enableSfx}`,
+            { method: "POST" }
+          );
           if (!res.ok) {
             const err = await res.json();
             throw new Error(err.detail || "Export failed");
@@ -188,7 +235,6 @@
           const data = await res.json();
           state.lastExportUrl = data.download_url;
 
-          // Reveal success banner with direct download button and preview toggle
           if (exportBanner) exportBanner.style.display = "flex";
           if (btnDirectDownload) {
             btnDirectDownload.href = data.download_url;
@@ -196,10 +242,11 @@
           }
           const bannerDetails = document.getElementById("video-export-banner-details");
           if (bannerDetails) {
-            bannerDetails.textContent = `Aspect ratio: ${ratio} • Overlays baked into video track (zero tokens).`;
+            const subStr = burnSubtitles ? "Karaoke Subtitles" : "No Subtitles";
+            const sfxStr = enableSfx ? "Pop SFX" : "No SFX";
+            bannerDetails.textContent = `Aspect ratio: ${ratio} • Overlays, ${subStr}, and ${sfxStr} baked into video track (zero tokens).`;
           }
 
-          // Trigger browser download via window.location.assign for reliable delivery
           window.location.assign(data.download_url);
 
           btnExportVideo.innerHTML = "<span>✅</span> Export Complete!";
@@ -273,6 +320,8 @@
       const res = await fetch(`/api/jobs/${jobId}/video/timeline`).then((r) => r.json());
       state.recording = res.recording || null;
       state.overlays = res.overlays || [];
+      state.waveform = res.waveform || [];
+      state.transcript = res.transcript || [];
       state.duration = (state.recording && state.recording.duration) || 10.0;
       state.isPreviewingExported = false;
 
@@ -296,8 +345,8 @@
 
         renderCueList();
         renderTimelineCues();
+        renderWaveform();
 
-        // Default to first overlay if present
         if (state.overlays.length > 0) {
           selectOverlay(state.overlays[0].id);
         }
@@ -405,6 +454,7 @@
     state.currentTime = timeSec;
     updatePlayhead(timeSec);
     checkActiveOverlays(timeSec);
+    renderWaveform();
   }
 
   function onVideoTimeUpdate() {
@@ -419,6 +469,7 @@
 
     updatePlayhead(state.currentTime);
     checkActiveOverlays(state.currentTime);
+    renderWaveform();
   }
 
   function updatePlayhead(timeSec) {
@@ -432,8 +483,6 @@
     const videoEl = document.getElementById("studio-video-element");
     const isPaused = !videoEl || videoEl.paused;
 
-    // In play mode: match cue containing currentTime.
-    // In paused / edit mode: show the selected overlay directly so user sees changes live!
     let activeOverlay = state.overlays.find((cue) => {
       const start = cue.start_time;
       const end = start + cue.duration;
@@ -457,13 +506,19 @@
       if (overlayTitle) overlayTitle.textContent = title;
 
       if (overlayBody) {
-        const svgContent = activeOverlay.svg_code || activeOverlay.infographic_path || "";
+        const svgContent = activeOverlay.svg_code || activeOverlay.infographic_path || activeOverlay.image_path || "";
         if (svgContent.startsWith("<svg") && svgContent.length > 50 && !svgContent.includes("></svg>")) {
           overlayBody.innerHTML = svgContent;
-        } else if (svgContent.endsWith(".png") || svgContent.endsWith(".jpg") || svgContent.endsWith(".webp")) {
-          overlayBody.innerHTML = `<img src="${svgContent}" style="max-width:100%;max-height:100%;object-fit:contain;" alt="Infographic">`;
+        } else if (
+          svgContent.endsWith(".png") ||
+          svgContent.endsWith(".jpg") ||
+          svgContent.endsWith(".webp") ||
+          svgContent.includes("infographic_") ||
+          svgContent.includes("slide_")
+        ) {
+          const imgUrl = `/api/jobs/${state.jobId}/video/asset-preview?path=${encodeURIComponent(svgContent)}`;
+          overlayBody.innerHTML = `<img src="${imgUrl}" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;" alt="${title}">`;
         } else {
-          // Render rich code-rendered visual architecture diagram fallback
           overlayBody.innerHTML = renderRichInfographicSVG(title, activeOverlay.archetype || "topology");
         }
       }
@@ -504,6 +559,67 @@
     `;
   }
 
+  function renderWaveform() {
+    const canvas = document.getElementById("video-waveform-canvas");
+    if (!canvas) return;
+    const parent = canvas.parentElement;
+    if (!parent) return;
+
+    const width = parent.clientWidth || 600;
+    const height = parent.clientHeight || 52;
+    const dpr = window.devicePixelRatio || 1;
+
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, width, height);
+
+    const peaks = state.waveform && state.waveform.length > 0 ? state.waveform : null;
+    const centerY = height / 2;
+
+    if (!peaks || peaks.length === 0) {
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.15)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, centerY);
+      ctx.lineTo(width, centerY);
+      ctx.stroke();
+      return;
+    }
+
+    const n = peaks.length;
+    const step = width / n;
+    const barWidth = Math.max(1.5, step * 0.65);
+
+    const playedRatio = state.duration > 0 ? Math.max(0, Math.min(1, state.currentTime / state.duration)) : 0;
+    const playedX = playedRatio * width;
+
+    for (let i = 0; i < n; i++) {
+      const peak = peaks[i];
+      const barH = Math.max(2, peak * (height * 0.85));
+      const x = i * step + (step - barWidth) / 2;
+      const y = centerY - barH / 2;
+
+      if (x <= playedX) {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.9)";
+      } else {
+        ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+      }
+
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(x, y, barWidth, barH, 1.5);
+      } else {
+        ctx.rect(x, y, barWidth, barH);
+      }
+      ctx.fill();
+    }
+  }
+
   function renderTimelineCues() {
     const container = document.getElementById("video-timeline-cues");
     if (!container || !state.duration) return;
@@ -516,18 +632,130 @@
 
       block.className = `timeline-cue-block ${cue.id === state.selectedOverlayId ? "active" : ""}`;
       block.style.left = `${leftRatio}%`;
-      block.style.width = `${Math.max(2, widthRatio)}%`;
+      block.style.width = `${Math.max(2.5, widthRatio)}%`;
       block.title = `${cue.title || cue.custom_label} (${cue.start_time.toFixed(1)}s - ${(cue.start_time + cue.duration).toFixed(1)}s)`;
-      block.textContent = cue.title || cue.custom_label || "Infographic";
+
+      const leftHandle = document.createElement("div");
+      leftHandle.className = "cue-handle-left";
+      leftHandle.title = "Drag left edge to adjust start time";
+      block.appendChild(leftHandle);
+
+      const label = document.createElement("span");
+      label.className = "cue-label";
+      label.style.overflow = "hidden";
+      label.style.textOverflow = "ellipsis";
+      label.style.whiteSpace = "nowrap";
+      label.style.pointerEvents = "none";
+      label.textContent = cue.title || cue.custom_label || "Infographic";
+      block.appendChild(label);
+
+      const rightHandle = document.createElement("div");
+      rightHandle.className = "cue-handle-right";
+      rightHandle.title = "Drag right edge to adjust duration";
+      block.appendChild(rightHandle);
 
       block.addEventListener("click", (e) => {
+        if (block._hasDragged) {
+          block._hasDragged = false;
+          return;
+        }
         e.stopPropagation();
         selectOverlay(cue.id);
         seekToTime(cue.start_time);
       });
 
+      leftHandle.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        startDrag(e, "trim-left", cue.id, block);
+      });
+
+      rightHandle.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        startDrag(e, "trim-right", cue.id, block);
+      });
+
+      block.addEventListener("mousedown", (e) => {
+        if (e.target === leftHandle || e.target === rightHandle) return;
+        e.stopPropagation();
+        startDrag(e, "move", cue.id, block);
+      });
+
       container.appendChild(block);
     });
+  }
+
+  function startDrag(e, type, cueId, blockEl) {
+    const cue = state.overlays.find((c) => c.id === cueId);
+    if (!cue) return;
+
+    selectOverlay(cueId);
+    const ruler = document.getElementById("video-timeline-ruler");
+    const rulerWidth = ruler ? ruler.clientWidth : 600;
+
+    activeDrag = {
+      type: type,
+      cueId: cueId,
+      startX: e.clientX,
+      initialStart: cue.start_time,
+      initialDuration: cue.duration,
+      rulerWidth: rulerWidth,
+      moved: false,
+      blockEl: blockEl,
+    };
+
+    const onMove = (moveEvt) => {
+      if (!activeDrag) return;
+      const curCue = state.overlays.find((c) => c.id === activeDrag.cueId);
+      if (!curCue) return;
+
+      const deltaPx = moveEvt.clientX - activeDrag.startX;
+      if (Math.abs(deltaPx) > 3) {
+        activeDrag.moved = true;
+        if (activeDrag.blockEl) activeDrag.blockEl._hasDragged = true;
+      }
+
+      const deltaSec = (deltaPx / activeDrag.rulerWidth) * state.duration;
+
+      if (activeDrag.type === "move") {
+        let newStart = activeDrag.initialStart + deltaSec;
+        newStart = Math.max(0, Math.min(state.duration - curCue.duration, newStart));
+        curCue.start_time = Math.round(newStart * 10) / 10;
+      } else if (activeDrag.type === "trim-left") {
+        let newStart = activeDrag.initialStart + deltaSec;
+        const originalEnd = activeDrag.initialStart + activeDrag.initialDuration;
+        newStart = Math.max(0, Math.min(originalEnd - 0.5, newStart));
+        curCue.start_time = Math.round(newStart * 10) / 10;
+        curCue.duration = Math.round((originalEnd - curCue.start_time) * 10) / 10;
+      } else if (activeDrag.type === "trim-right") {
+        let newDur = activeDrag.initialDuration + deltaSec;
+        newDur = Math.max(0.5, Math.min(state.duration - curCue.start_time, newDur));
+        curCue.duration = Math.round(newDur * 10) / 10;
+      }
+
+      const inpStart = document.getElementById("field-cue-start");
+      const inpDur = document.getElementById("field-cue-duration");
+      if (inpStart) inpStart.value = curCue.start_time;
+      if (inpDur) inpDur.value = curCue.duration;
+
+      renderTimelineCues();
+      renderCueList();
+      checkActiveOverlays(state.currentTime);
+    };
+
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+
+      if (activeDrag && activeDrag.moved) {
+        saveTimelineChanges(false);
+      }
+      activeDrag = null;
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   }
 
   function renderCueList() {
@@ -544,9 +772,9 @@
       const row = document.createElement("div");
       row.className = `cue-item-row ${cue.id === state.selectedOverlayId ? "active" : ""}`;
       row.innerHTML = `
-        <div style="font-weight:600;display:flex;align-items:center;gap:6px;">
+        <div style="font-weight:600;display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
           <span>📊</span>
-          <span>${cue.title || cue.custom_label || "Diagram"}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;">${cue.title || cue.custom_label || "Diagram"}</span>
         </div>
         <div class="cue-time-tag">${cue.start_time.toFixed(1)}s - ${(cue.start_time + cue.duration).toFixed(1)}s</div>
       `;
@@ -643,6 +871,70 @@
     if (inpDur) inpDur.addEventListener("input", updateCurrent);
     if (selLayout) selLayout.addEventListener("change", updateCurrent);
     if (selTrans) selTrans.addEventListener("change", updateCurrent);
+  }
+
+  async function loadAvailableDiagramAssets() {
+    const grid = document.getElementById("diagram-assets-grid");
+    if (!grid) return;
+    grid.innerHTML = '<div style="color:#94a3b8;font-size:0.85rem;padding:24px;text-align:center;grid-column:1/-1;">Loading diagram assets...</div>';
+
+    try {
+      const res = await fetch(`/api/jobs/${state.jobId}/video/available-assets`).then((r) => r.json());
+      const assets = res.assets || [];
+
+      if (assets.length === 0) {
+        grid.innerHTML = `
+          <div style="color:#94a3b8;font-size:0.85rem;padding:28px;text-align:center;grid-column:1/-1;">
+            <p style="font-size:1.1rem;margin-bottom:8px;">ℹ️ No infographic assets found for this job yet.</p>
+            <p style="font-size:0.78rem;color:#64748b;">Run an Infographic or Carousel generation in the Template Studio to make diagrams available here.</p>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = "";
+      assets.forEach((asset) => {
+        const card = document.createElement("div");
+        card.className = "diagram-asset-card";
+        card.innerHTML = `
+          <img class="diagram-asset-thumb" src="${asset.preview_url}" alt="${asset.title}" loading="lazy">
+          <div class="diagram-asset-card-content">
+            <div class="diagram-asset-title">${asset.title}</div>
+            <div class="diagram-asset-meta">
+              <span class="diagram-asset-badge">${asset.source === "infographics" ? "⚡ Infographic" : "📱 Slide Deck"}</span>
+              <span>${asset.archetype}</span>
+            </div>
+          </div>
+        `;
+
+        card.addEventListener("click", () => {
+          applyAssetToSelectedCue(asset);
+        });
+
+        grid.appendChild(card);
+      });
+    } catch (err) {
+      grid.innerHTML = `<div style="color:#ef4444;font-size:0.85rem;padding:20px;grid-column:1/-1;">Failed to load assets: ${err.message}</div>`;
+    }
+  }
+
+  function applyAssetToSelectedCue(asset) {
+    const cue = state.overlays.find((c) => c.id === state.selectedOverlayId);
+    if (!cue) return;
+
+    cue.title = asset.title;
+    cue.custom_label = asset.title;
+    cue.infographic_path = asset.file_path;
+    cue.image_path = asset.file_path;
+    cue.svg_code = "";
+
+    const modal = document.getElementById("diagram-picker-modal");
+    if (modal) modal.style.display = "none";
+
+    renderCueList();
+    renderTimelineCues();
+    checkActiveOverlays(state.currentTime);
+    saveTimelineChanges(false);
   }
 
   async function saveTimelineChanges(showToast = false) {

@@ -65,8 +65,14 @@ def render_editorial_markdown(draft: Dict[str, Any], brand: Dict[str, str]) -> s
             lang = cs.get("language", "python")
             fname = cs.get("filename", "")
             code = cs.get("code", "")
-            header = f"# {fname}\n" if fname else ""
+            l_start = cs.get("line_start")
+            l_end = cs.get("line_end")
+            gh_url = cs.get("github_url")
+            line_str = f" (Lines {l_start}-{l_end})" if l_start and l_end else ""
+            header = f"# Source: {fname}{line_str}\n" if fname else ""
             md_lines.append(f"```{lang}\n{header}{code}\n```\n")
+            if gh_url:
+                md_lines.append(f"> 🔗 **GitHub Repository:** [{fname}{line_str}]({gh_url})\n")
 
         # Comparison Table
         if s.get("comparison_table"):

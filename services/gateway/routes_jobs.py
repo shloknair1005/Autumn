@@ -33,6 +33,7 @@ class CreateJobRequest(BaseModel):
     target_channels: Optional[List[str]] = Field(default=None, description="Optional target channels for carousels: instagram, linkedin, x, facebook")
     preset_id: Optional[str] = Field(default=None, description="Optional preset ID used for configuration")
     focus_hashtags: Optional[Union[List[str], str]] = Field(default=None, description="Optional hashtags indicating which aspects of the topic/document to emphasize")
+    github_repo_url: Optional[str] = Field(default=None, description="Optional GitHub repository URL for authentic code block extraction")
     options: Optional[Dict[str, Any]] = None
 
 
@@ -62,6 +63,11 @@ async def api_create_job(payload: CreateJobRequest, background_tasks: Background
         )
 
     opts = payload.options or {}
+
+    if payload.github_repo_url:
+        opts["github_repo_url"] = payload.github_repo_url.strip()
+    elif "github_repo_url" in (payload.options or {}):
+        opts["github_repo_url"] = payload.options["github_repo_url"].strip()
 
     if payload.preset_id:
         from shared.queries_presets import get_preset
@@ -129,6 +135,7 @@ async def api_upload_job(
     one_pager_archetype: Optional[str] = Form("auto"),
     preset_id: Optional[str] = Form(None),
     focus_hashtags: Optional[str] = Form(None),
+    github_repo_url: Optional[str] = Form(None),
 ):
     """Upload audio, video, or transcript file and create a job."""
     job_id = uuid.uuid4().hex
@@ -204,6 +211,9 @@ async def api_upload_job(
         if preset:
             opts["preset_id"] = preset["id"]
             opts["preset_name"] = preset["name"]
+
+    if github_repo_url and github_repo_url.strip():
+        opts["github_repo_url"] = github_repo_url.strip()
 
     parsed_hashtags = parse_focus_hashtags(focus_hashtags)
     if parsed_hashtags:
@@ -306,6 +316,7 @@ class FinalizeJobRequest(BaseModel):
     format: str = Field(..., description="'blog' or 'carousel'")
     template_id: str = Field(..., description="template identifier")
     expand_with_ai: bool = Field(True, description="Whether to expand concise summary into rich publication copy via single targeted LLM call")
+    custom_draft: Optional[Dict[str, Any]] = Field(None, description="Optional custom edited draft payload from Template Studio")
 
 
 @router.post("/api/jobs/{job_id}/finalize")
@@ -322,6 +333,7 @@ def api_finalize_job_template(job_id: str, req: FinalizeJobRequest, background_t
         format_type=req.format,
         template_id=req.template_id,
         expand_with_ai=req.expand_with_ai,
+        custom_draft=req.custom_draft,
     )
     return {
         "job_id": job_id,
@@ -336,22 +348,133 @@ def api_finalize_job_template(job_id: str, req: FinalizeJobRequest, background_t
 @router.get("/api/jobs/{job_id}/bundle")
 def api_download_job_bundle(job_id: str):
     """Download 1-click master asset bundle (.zip) for a finalized job."""
+    import zipfile
     job = get_job(job_id)
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
 
+    job_dir = DATA_DIR / "jobs" / job_id
     opts = job.get("options") or {}
     bundle_path = opts.get("asset_bundle_path")
-    if not bundle_path or not Path(bundle_path).exists():
-        job_dir = DATA_DIR / "jobs" / job_id
-        zips = list(job_dir.glob("*.zip")) if job_dir.exists() else []
-        if zips:
-            bundle_path = str(zips[0])
+    zip_path = Path(bundle_path) if bundle_path else (job_dir / f"autumn_asset_bundle_{job_id[:8]}.zip")
+
+    rendered_video_dir = DATA_DIR / "rendered_videos"
+    video_files = list(rendered_video_dir.glob(f"autumn_{job_id[:8]}_*.mp4")) if rendered_video_dir.exists() else []
+
+    if not zip_path.exists():
+        # Dynamically package available job files and videos if not pre-built
+        if job_dir.exists():
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
+                for fp in job_dir.rglob("*"):
+                    if fp.is_file() and fp.suffix != ".zip":
+                        try:
+                            arcname = fp.relative_to(job_dir)
+                        except Exception:
+                            arcname = fp.name
+                        zipf.write(fp, arcname=str(arcname))
+                for vid in video_files:
+                    zipf.write(vid, arcname=f"videos/{vid.name}")
         else:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Asset bundle has not been generated yet.")
+    elif video_files:
+        # Ensure any newly rendered videos are synced into the existing bundle
+        with zipfile.ZipFile(zip_path, "a", zipfile.ZIP_DEFLATED) as zipf:
+            existing_names = set(zipf.namelist())
+            for vid in video_files:
+                arcname = f"videos/{vid.name}"
+                if arcname not in existing_names:
+                    zipf.write(vid, arcname=arcname)
 
     return FileResponse(
-        path=bundle_path,
+        path=str(zip_path),
         media_type="application/zip",
         filename=f"autumn_bundle_{job_id[:8]}.zip",
     )
+
+
+class MatchGitHubCodeRequest(BaseModel):
+    github_repo_url: str = Field(..., description="GitHub repository URL")
+    template_id: Optional[str] = Field(default="classic", description="Blog template ID")
+    token: Optional[str] = None
+
+
+@router.post("/api/jobs/{job_id}/github-code/match")
+def api_match_job_github_code(job_id: str, req: MatchGitHubCodeRequest):
+    """Scan GitHub repo and match authentic code blocks against the job's active blog draft."""
+    from shared.queries_content import get_template_draft, list_template_drafts, save_template_draft
+    from shared.queries_jobs import update_job_options
+    from shared.github_indexer import index_repository
+    from services.svc_blog.code_matcher import match_code_blocks_to_sections
+    from services.svc_blog.html_renderer import render_editorial_html
+    from services.svc_blog.pipeline import get_brand_settings
+
+    job = get_job(job_id)
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
+
+    tid = req.template_id or "classic"
+    draft_record = get_template_draft(job_id, "blog", tid)
+
+    if not draft_record:
+        all_drafts = list_template_drafts(job_id)
+        for d in all_drafts:
+            if d.get("format") == "blog":
+                draft_record = d
+                tid = d.get("template_id", tid)
+                break
+
+    if not draft_record:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No blog draft found for this job yet. Please run draft generation first.")
+
+    draft_data = dict(draft_record.get("draft_data") or {})
+    sections = draft_data.get("sections") or []
+    if not sections:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Blog draft contains no sections to match code against.")
+
+    clean_url = req.github_repo_url.strip()
+    try:
+        indexed = index_repository(clean_url, token=req.token)
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Failed to index repository: {exc}")
+
+    blocks = indexed.get("blocks") or []
+    if not blocks:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No suitable code blocks (.py, .ts, .js, .go, .rs, .java) found in the repository.")
+
+    topic = draft_data.get("title") or job.get("source_value") or ""
+    updated_sections = match_code_blocks_to_sections(
+        sections=sections,
+        indexed_blocks=blocks,
+        repo_url=indexed["repo_url"],
+        branch=indexed.get("branch", "main"),
+        topic=topic,
+    )
+
+    draft_data["sections"] = updated_sections
+    draft_data["github_repo_url"] = indexed["repo_url"]
+
+    brand = get_brand_settings()
+    preview_html = render_editorial_html(draft_data, brand)
+
+    save_template_draft(
+        job_id=job_id,
+        format_type="blog",
+        template_id=tid,
+        draft_data=draft_data,
+        preview_html=preview_html,
+    )
+
+    # Persist in job options
+    opts = dict(job.get("options") or {})
+    opts["github_repo_url"] = indexed["repo_url"]
+    update_job_options(job_id, opts)
+
+    return {
+        "status": "success",
+        "job_id": job_id,
+        "template_id": tid,
+        "github_repo_url": indexed["repo_url"],
+        "matched_blocks_count": sum(1 for s in updated_sections if not s.get("code_snippet", {}).get("is_synthetic", True)),
+        "draft_data": draft_data,
+        "preview_html": preview_html,
+    }

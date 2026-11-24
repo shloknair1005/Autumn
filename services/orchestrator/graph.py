@@ -635,6 +635,7 @@ def execute_finalization_render(
     format_type: str,
     template_id: str,
     expand_with_ai: bool = True,
+    custom_draft: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Finalize candidate draft into primary content items, optionally expand copy via targeted LLM pass, generate high-res deliverables, and package zip bundle."""
     import zipfile
@@ -657,7 +658,27 @@ def execute_finalization_render(
     if not job:
         raise ValueError(f"Job {job_id} not found")
 
+    job_opts = job.get("options") or {}
+    if isinstance(job_opts, str):
+        try:
+            job_opts = json.loads(job_opts)
+        except Exception:
+            job_opts = {}
+
     update_job_status(job_id, "running")
+
+    # If user provided a custom draft from Template Studio, save it and skip AI expansion
+    if custom_draft:
+        save_template_draft(
+            job_id=job_id,
+            format_type=format_type,
+            template_id=template_id,
+            draft_data=custom_draft.get("draft_data", {}),
+            preview_html=custom_draft.get("preview_html", ""),
+            is_selected=True,
+        )
+        expand_with_ai = False
+
     select_template_draft(job_id, format_type, template_id)
     draft_record = get_template_draft(job_id, format_type, template_id)
     if not draft_record:
@@ -671,7 +692,7 @@ def execute_finalization_render(
     if expand_with_ai:
         source_text = (job.get("source_value") or "").strip()
         if not source_text:
-            opts_summary = (job.get("options") or {}).get("summary") or {}
+            opts_summary = job_opts.get("summary") or {}
             if opts_summary:
                 source_text = (
                     f"Title: {opts_summary.get('thesis', '')}\n"
@@ -683,7 +704,7 @@ def execute_finalization_render(
         add_log(job_id, f"Running targeted AI narrative expansion for finalized template '{template_id}' ({format_type})")
         if format_type == "carousel":
             from services.svc_carousel.pipeline import synthesize_carousel_draft
-            target_channels = (job.get("options") or {}).get("target_channels") or ["linkedin"]
+            target_channels = job_opts.get("target_channels") or ["linkedin"]
             primary_ch = target_channels[0] if isinstance(target_channels, list) and target_channels else "linkedin"
             expanded = synthesize_carousel_draft(job_id=job_id, transcript=source_text, template_id=template_id, channel=primary_ch)
             save_template_draft(
@@ -726,7 +747,7 @@ def execute_finalization_render(
         all_files.append(str(html_path.resolve()))
 
         # Save to primary channel directory
-        target_channels = (job.get("options") or {}).get("target_channels") or ["linkedin"]
+        target_channels = job_opts.get("target_channels") or ["linkedin"]
         primary_ch = target_channels[0] if isinstance(target_channels, list) and target_channels else "linkedin"
         ch_dir = job_dir / f"carousel_{primary_ch}"
         ch_dir.mkdir(parents=True, exist_ok=True)
@@ -809,6 +830,12 @@ def execute_finalization_render(
         )
         update_format_status(job_id, "blog", "complete")
 
+    # Also include any rendered videos generated for this job
+    rendered_video_dir = DATA_DIR / "rendered_videos"
+    if rendered_video_dir.exists():
+        for vid in rendered_video_dir.glob(f"autumn_{job_id[:8]}_*.mp4"):
+            all_files.append(str(vid.resolve()))
+
     # 3. Package deliverables into a 1-click ZIP bundle (deduplicated)
     unique_files = list(dict.fromkeys(all_files))
     zip_name = f"autumn_asset_bundle_{job_id[:8]}.zip"
@@ -823,7 +850,7 @@ def execute_finalization_render(
                     arcname = fp.name
                 zipf.write(fp, arcname=str(arcname))
 
-    job_options = dict(job.get("options", {}))
+    job_options = dict(job_opts)
     job_options["finalized_format"] = format_type
     job_options["finalized_template"] = template_id
     job_options["asset_bundle_path"] = str(zip_path.resolve())

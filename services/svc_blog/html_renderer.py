@@ -204,11 +204,39 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
             fname = cs.get("filename", "")
             lang = (cs.get("language") or "python").lower()
             code_text = cs.get("code", "")
+            gh_url = cs.get("github_url", "")
+            l_start = cs.get("line_start")
+            l_end = cs.get("line_end")
+            is_synthetic = cs.get("is_synthetic", True if not gh_url else False)
+
+            lines_badge = ""
+            if l_start and l_end:
+                lines_badge = f'<span class="code-lines">L{l_start}-L{l_end}</span>'
+
+            gh_btn = ""
+            if gh_url:
+                gh_btn = f'''
+                <a href="{html.escape(gh_url)}" target="_blank" rel="noopener noreferrer" class="btn-github-link" title="Open source line range on GitHub">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" style="vertical-align:-1px;"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+                  <span>View on GitHub ↗</span>
+                </a>
+                '''
+
+            meta_tag = '<span class="badge-synthetic">Synthetic Example</span>' if is_synthetic else '<span class="badge-authentic">Authentic Repository Code</span>'
+
             code_html = f"""
             <div class="code-card">
               <div class="code-bar">
-                <span class="code-file">{html.escape(fname or 'snippet')}</span>
-                <span class="code-lang">{html.escape(lang.upper())}</span>
+                <div class="code-bar-left">
+                  <span class="code-file">{html.escape(fname or 'snippet')}</span>
+                  {lines_badge}
+                  {meta_tag}
+                </div>
+                <div class="code-bar-right">
+                  <span class="code-lang">{html.escape(lang.upper())}</span>
+                  {gh_btn}
+                  <button type="button" class="btn-copy-code" onclick="navigator.clipboard.writeText(this.closest('.code-card').querySelector('code').innerText);this.textContent='Copied!';setTimeout(()=>this.textContent='Copy',2000)">Copy</button>
+                </div>
               </div>
               <pre><code class="language-{html.escape(lang)}">{html.escape(code_text)}</code></pre>
             </div>
@@ -587,6 +615,66 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
       font-size: 0.78rem;
       color: #94A3B8;
       border-bottom: 1px solid #334155;
+    }}
+    .code-bar-left, .code-bar-right {{
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }}
+    .code-lines {{
+      color: #38BDF8;
+      font-size: 0.72rem;
+      background: #0F172A;
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid #1E293B;
+    }}
+    .btn-github-link {{
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: #38BDF8;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      text-decoration: none;
+      transition: background 0.15s ease;
+    }}
+    .btn-github-link:hover {{
+      background: rgba(56, 189, 248, 0.25);
+    }}
+    .btn-copy-code {{
+      background: #334155;
+      border: none;
+      color: #CBD5E1;
+      font-family: inherit;
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+    }}
+    .btn-copy-code:hover {{
+      background: #475569;
+      color: #FFFFFF;
+    }}
+    .badge-authentic {{
+      font-size: 0.68rem;
+      color: #34D399;
+      background: rgba(52, 211, 153, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.3);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }}
+    .badge-synthetic {{
+      font-size: 0.68rem;
+      color: #94A3B8;
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      padding: 2px 6px;
+      border-radius: 4px;
     }}
     .code-card pre {{
       padding: 18px 20px;

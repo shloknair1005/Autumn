@@ -1,5 +1,6 @@
 """Carousel generation pipeline supporting multi-channel tailored decks and HTML presentation."""
 
+import html
 import json
 import logging
 import re
@@ -243,6 +244,58 @@ def run_carousel_pipeline(
     }
 
 
+def _val(x: Any) -> str:
+    """Safely unwrap scalar strings even if supplied as a single-element list."""
+    if isinstance(x, list):
+        return str(x[0]) if x else ""
+    return str(x or "")
+
+
+def extract_slide_fields_from_html(html_str: str) -> Dict[int, Dict[str, Any]]:
+    """Extract annotated data-field values grouped by slide index from raw HTML."""
+    if not html_str:
+        return {}
+
+    slide_map: Dict[int, Dict[str, Any]] = {}
+    # Split by slide containers: id="slide-N" or data-slide-idx="M"
+    slide_chunks = re.split(r'(?=<div[^>]+(?:id=["\']slide-\d+["\']|data-slide-idx=["\']\d+["\']))', html_str)
+
+    for chunk in slide_chunks:
+        idx_match = re.search(r'data-slide-idx=["\'](\d+)["\']', chunk)
+        if not idx_match:
+            id_match = re.search(r'id=["\']slide-(\d+)["\']', chunk)
+            if not id_match:
+                continue
+            slide_idx = int(id_match.group(1)) - 1
+        else:
+            slide_idx = int(idx_match.group(1))
+
+        fields: Dict[str, Any] = {}
+        # Find all elements with data-field
+        for tag_match in re.finditer(r'<([a-zA-Z0-9]+)[^>]*data-field=["\']([^"\']+)["\']([^>]*)>(.*?)</\1>', chunk, re.DOTALL):
+            field_name = tag_match.group(2)
+            attrs = tag_match.group(3)
+            raw_text = tag_match.group(4)
+            clean_text = re.sub(r'<[^>]+>', '', raw_text).strip()
+            clean_text = html.unescape(clean_text)
+
+            sub_idx_match = re.search(r'data-sub-idx=["\'](\d+)["\']', attrs)
+            if sub_idx_match:
+                sub_idx = int(sub_idx_match.group(1))
+                if field_name not in fields or not isinstance(fields[field_name], list):
+                    fields[field_name] = []
+                while len(fields[field_name]) <= sub_idx:
+                    fields[field_name].append("")
+                fields[field_name][sub_idx] = clean_text
+            else:
+                fields[field_name] = clean_text
+
+        if fields:
+            slide_map[slide_idx] = fields
+
+    return slide_map
+
+
 def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     """Update existing carousel content, preserving original backup on first edit."""
     job_dir = DATA_DIR / "jobs" / job_id
@@ -267,7 +320,9 @@ def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, A
     title = (deck.get("title") or "Social Carousel Deck").strip()
 
     raw_html = payload.get("html")
+    html_slide_fields: Dict[int, Dict[str, Any]] = {}
     if raw_html:
+        html_slide_fields = extract_slide_fields_from_html(raw_html)
         raw_html = re.sub(r'\s*contenteditable="true"', '', raw_html)
         raw_html = re.sub(r'\s*contenteditable="false"', '', raw_html)
         raw_html = re.sub(r'<style\s+id="autumn-editable-style"[^>]*>.*?</style>', '', raw_html, flags=re.DOTALL)
@@ -292,41 +347,186 @@ def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, A
         merged_slides = []
         for idx, s in enumerate(incoming_slides):
             base_s = base_slides[idx] if idx < len(base_slides) else {}
-            s_dict = dict(s)
-            s_title = (s_dict.get("title") or s_dict.get("headline") or "").strip()
-            if s_title:
-                s_dict["title"] = s_title
-                s_dict["headline"] = s_title
-            elif base_s.get("title") or base_s.get("headline"):
+            s_dict = dict(base_s)
+            s_dict.update(dict(s))
+
+            cf: Dict[str, Any] = dict(s.get("custom_fields") or {})
+            if idx in html_slide_fields:
+                for k, v in html_slide_fields[idx].items():
+                    if k not in cf or not cf[k]:
+                        cf[k] = v
+
+            # 1. Headline / Title
+            incoming_title = (cf.get("headline") or cf.get("title") or s.get("headline") or s.get("title") or "").strip()
+            if incoming_title:
+                s_dict["title"] = incoming_title
+                s_dict["headline"] = incoming_title
+            elif base_s.get("headline") or base_s.get("title"):
                 s_dict["title"] = base_s.get("title") or base_s.get("headline")
                 s_dict["headline"] = s_dict["title"]
 
-            s_bullets = s_dict.get("bullets") or []
-            if not s_bullets and base_s.get("bullets"):
-                s_dict["bullets"] = base_s["bullets"]
+            # 2. Kicker / Subtitle
+            if cf.get("kicker"):
+                s_dict["kicker"] = cf["kicker"]
+            elif s.get("kicker"):
+                s_dict["kicker"] = s["kicker"]
+            if cf.get("subtitle"):
+                s_dict["subtitle"] = cf["subtitle"]
+            elif s.get("subtitle"):
+                s_dict["subtitle"] = s["subtitle"]
 
-            # If user provided bullets, update archetype-specific text fields as well
-            if s_bullets:
-                if "old_way" in base_s and isinstance(base_s["old_way"], dict):
-                    ow = dict(base_s["old_way"])
-                    ow["points"] = s_bullets[:3]
-                    s_dict["old_way"] = ow
-                if "new_way" in base_s and isinstance(base_s["new_way"], dict):
-                    nw = dict(base_s["new_way"])
-                    nw["points"] = s_bullets[3:6] if len(s_bullets) > 3 else s_bullets[:3]
-                    s_dict["new_way"] = nw
-                if "steps" in base_s and isinstance(base_s["steps"], list):
-                    updated_steps = []
-                    for stp_i, stp in enumerate(base_s["steps"]):
-                        stp_copy = dict(stp)
-                        if stp_i < len(s_bullets):
-                            stp_copy["desc"] = s_bullets[stp_i]
-                        updated_steps.append(stp_copy)
-                    s_dict["steps"] = updated_steps
+            # 3. Bullets
+            if cf.get("bullet") and isinstance(cf["bullet"], list):
+                valid_bullets = [b for b in cf["bullet"] if b]
+                if valid_bullets:
+                    s_dict["bullets"] = valid_bullets
+            elif s.get("bullets"):
+                s_dict["bullets"] = s["bullets"]
 
-            for field in ("visual_type", "type", "old_way", "new_way", "layers", "kicker", "subtitle", "takeaways", "cta_box", "archetype", "streams", "metrics", "warning_box"):
-                if field not in s_dict and field in base_s:
-                    s_dict[field] = base_s[field]
+            # 4. Old Way / New Way (Comparison archetype)
+            if "old_way" in base_s and isinstance(base_s["old_way"], dict):
+                ow = dict(base_s["old_way"])
+                if cf.get("old_way_label"): ow["label"] = cf["old_way_label"]
+                if cf.get("old_way_badge"): ow["badge"] = cf["old_way_badge"]
+                if cf.get("old_way_point") and isinstance(cf["old_way_point"], list):
+                    ow["points"] = [p for p in cf["old_way_point"] if p]
+                s_dict["old_way"] = ow
+
+            if "new_way" in base_s and isinstance(base_s["new_way"], dict):
+                nw = dict(base_s["new_way"])
+                if cf.get("new_way_label"): nw["label"] = cf["new_way_label"]
+                if cf.get("new_way_badge"): nw["badge"] = cf["new_way_badge"]
+                if cf.get("new_way_point") and isinstance(cf["new_way_point"], list):
+                    nw["points"] = [p for p in cf["new_way_point"] if p]
+                s_dict["new_way"] = nw
+
+            # 5. Pipeline Steps
+            if "steps" in base_s and isinstance(base_s["steps"], list):
+                stps = [dict(st) for st in base_s["steps"]]
+                if cf.get("step_title") and isinstance(cf["step_title"], list):
+                    for st_i, st_t in enumerate(cf["step_title"]):
+                        if st_i < len(stps) and st_t: stps[st_i]["title"] = st_t
+                if cf.get("step_badge") and isinstance(cf["step_badge"], list):
+                    for st_i, st_b in enumerate(cf["step_badge"]):
+                        if st_i < len(stps) and st_b: stps[st_i]["badge"] = st_b
+                if cf.get("step_desc") and isinstance(cf["step_desc"], list):
+                    for st_i, st_d in enumerate(cf["step_desc"]):
+                        if st_i < len(stps) and st_d: stps[st_i]["desc"] = st_d
+                s_dict["steps"] = stps
+
+            if "warning_box" in base_s and isinstance(base_s["warning_box"], dict):
+                wb = dict(base_s["warning_box"])
+                if cf.get("warning_title"): wb["title"] = cf["warning_title"]
+                if cf.get("warning_desc"): wb["desc"] = cf["warning_desc"]
+                s_dict["warning_box"] = wb
+
+            # 6. Multiplier Streams
+            if "streams" in base_s and isinstance(base_s["streams"], list):
+                strs = [dict(st) for st in base_s["streams"]]
+                if cf.get("stream_title") and isinstance(cf["stream_title"], list):
+                    for st_i, st_t in enumerate(cf["stream_title"]):
+                        if st_i < len(strs) and st_t: strs[st_i]["title"] = st_t
+                if cf.get("stream_badge") and isinstance(cf["stream_badge"], list):
+                    for st_i, st_b in enumerate(cf["stream_badge"]):
+                        if st_i < len(strs) and st_b: strs[st_i]["badge"] = st_b
+                if cf.get("stream_desc") and isinstance(cf["stream_desc"], list):
+                    for st_i, st_d in enumerate(cf["stream_desc"]):
+                        if st_i < len(strs) and st_d: strs[st_i]["desc"] = st_d
+                s_dict["streams"] = strs
+
+            # 7. Metrics & CTA Box
+            if "metrics" in base_s and isinstance(base_s["metrics"], list):
+                mets = [dict(m) for m in base_s["metrics"]]
+                if cf.get("metric_val") and isinstance(cf["metric_val"], list):
+                    for m_i, m_v in enumerate(cf["metric_val"]):
+                        if m_i < len(mets) and m_v: mets[m_i]["val"] = m_v
+                if cf.get("metric_label") and isinstance(cf["metric_label"], list):
+                    for m_i, m_l in enumerate(cf["metric_label"]):
+                        if m_i < len(mets) and m_l: mets[m_i]["label"] = m_l
+                if cf.get("metric_sub") and isinstance(cf["metric_sub"], list):
+                    for m_i, m_s in enumerate(cf["metric_sub"]):
+                        if m_i < len(mets) and m_s: mets[m_i]["sub"] = m_s
+                s_dict["metrics"] = mets
+
+            if "cta_box" in base_s and isinstance(base_s["cta_box"], dict):
+                cb = dict(base_s["cta_box"])
+                if cf.get("cta_title"): cb["title"] = cf["cta_title"]
+                if cf.get("cta_sub"): cb["sub"] = cf["cta_sub"]
+                s_dict["cta_box"] = cb
+
+            # 8. Bold Editorial Archetypes
+            if cf.get("headline_pre"): s_dict["headline_pre"] = _val(cf["headline_pre"])
+            if cf.get("headline_accent"): s_dict["headline_accent"] = _val(cf["headline_accent"])
+            if cf.get("boxed_keyword"): s_dict["boxed_keyword"] = _val(cf["boxed_keyword"])
+
+            if "anchor_stat" in base_s:
+                astat = dict(base_s["anchor_stat"]) if isinstance(base_s["anchor_stat"], dict) else {}
+                if cf.get("anchor_stat_label"): astat["label"] = _val(cf["anchor_stat_label"])
+                if cf.get("anchor_stat_value"): astat["value"] = _val(cf["anchor_stat_value"])
+                s_dict["anchor_stat"] = astat
+
+            if "milestones" in base_s and isinstance(base_s["milestones"], list):
+                ms = [dict(m) for m in base_s["milestones"]]
+                if cf.get("milestone_title") and isinstance(cf["milestone_title"], list):
+                    for m_i, m_t in enumerate(cf["milestone_title"]):
+                        if m_i < len(ms) and m_t: ms[m_i]["title"] = _val(m_t)
+                elif cf.get("milestone_title"):
+                    if len(ms) > 0: ms[0]["title"] = _val(cf["milestone_title"])
+                if cf.get("milestone_desc") and isinstance(cf["milestone_desc"], list):
+                    for m_i, m_d in enumerate(cf["milestone_desc"]):
+                        if m_i < len(ms) and m_d: ms[m_i]["desc"] = _val(m_d)
+                elif cf.get("milestone_desc"):
+                    if len(ms) > 0: ms[0]["desc"] = _val(cf["milestone_desc"])
+                s_dict["milestones"] = ms
+
+            if "final_milestone" in base_s:
+                fm = dict(base_s["final_milestone"]) if isinstance(base_s["final_milestone"], dict) else {}
+                if cf.get("final_milestone_title"): fm["title"] = _val(cf["final_milestone_title"])
+                if cf.get("final_milestone_desc"): fm["desc"] = _val(cf["final_milestone_desc"])
+                s_dict["final_milestone"] = fm
+
+            if "rows" in base_s and isinstance(base_s["rows"], list):
+                rw = [dict(r) if isinstance(r, dict) else {"left": str(r), "right": ""} for r in base_s["rows"]]
+                if cf.get("row_left") and isinstance(cf["row_left"], list):
+                    for r_i, r_l in enumerate(cf["row_left"]):
+                        if r_i < len(rw) and r_l: rw[r_i]["left"] = _val(r_l)
+                if cf.get("row_right") and isinstance(cf["row_right"], list):
+                    for r_i, r_r in enumerate(cf["row_right"]):
+                        if r_i < len(rw) and r_r: rw[r_i]["right"] = _val(r_r)
+                s_dict["rows"] = rw
+            if cf.get("left_col_title"): s_dict["left_col_title"] = _val(cf["left_col_title"])
+            if cf.get("right_col_title"): s_dict["right_col_title"] = _val(cf["right_col_title"])
+            if cf.get("bottom_punchline"): s_dict["bottom_punchline"] = _val(cf["bottom_punchline"])
+
+            if "pillars" in base_s and isinstance(base_s["pillars"], list):
+                pil = [dict(p) if isinstance(p, dict) else {"title": str(p), "desc": ""} for p in base_s["pillars"]]
+                if cf.get("pillar_title") and isinstance(cf["pillar_title"], list):
+                    for p_i, p_t in enumerate(cf["pillar_title"]):
+                        if p_i < len(pil) and p_t: pil[p_i]["title"] = _val(p_t)
+                if cf.get("pillar_desc") and isinstance(cf["pillar_desc"], list):
+                    for p_i, p_d in enumerate(cf["pillar_desc"]):
+                        if p_i < len(pil) and p_d: pil[p_i]["desc"] = _val(p_d)
+                s_dict["pillars"] = pil
+
+            if cf.get("summary_point") and isinstance(cf["summary_point"], list):
+                s_dict["summary_points"] = [_val(p) for p in cf["summary_point"] if p]
+            if cf.get("call_to_action"): s_dict["call_to_action"] = _val(cf["call_to_action"])
+
+            # 9. One-Pager Archetypes
+            if cf.get("footer_takeaway"): s_dict["footer_takeaway"] = _val(cf["footer_takeaway"])
+            if "left_paradigm" in base_s and isinstance(base_s["left_paradigm"], dict):
+                lp = dict(base_s["left_paradigm"])
+                if cf.get("left_paradigm_name"): lp["name"] = _val(cf["left_paradigm_name"])
+                if cf.get("left_paradigm_tag"): lp["tag"] = _val(cf["left_paradigm_tag"])
+                if cf.get("left_paradigm_center"): lp["center_label"] = _val(cf["left_paradigm_center"])
+                s_dict["left_paradigm"] = lp
+            if "right_paradigm" in base_s and isinstance(base_s["right_paradigm"], dict):
+                rp = dict(base_s["right_paradigm"])
+                if cf.get("right_paradigm_name"): rp["name"] = _val(cf["right_paradigm_name"])
+                if cf.get("right_paradigm_tag"): rp["tag"] = _val(cf["right_paradigm_tag"])
+                if cf.get("right_paradigm_center"): rp["center_label"] = _val(cf["right_paradigm_center"])
+                s_dict["right_paradigm"] = rp
+
             merged_slides.append(s_dict)
         deck["slides"] = merged_slides
     elif not incoming_slides and base_slides:

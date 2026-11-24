@@ -5,8 +5,11 @@ Zero LLM tokens during video compilation.
 
 import json
 import logging
+import math
 import os
+import struct
 import subprocess
+import wave
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -224,12 +227,127 @@ def compute_overlay_coordinates(
     return max(0, x), max(0, y)
 
 
+def generate_sfx_pop_wav(output_path: Path) -> Path:
+    """Generate subtle high-frequency to low-frequency pop sound effect using pure Python."""
+    if output_path.exists() and output_path.stat().st_size > 1000:
+        return output_path
+
+    sample_rate = 44100
+    duration_s = 0.14
+    num_samples = int(sample_rate * duration_s)
+
+    with wave.open(str(output_path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+
+        frames = bytearray()
+        for i in range(num_samples):
+            t = i / sample_rate
+            # Pitch drop 580Hz -> 200Hz
+            freq = 580.0 - (380.0 * (t / duration_s))
+            if t < 0.012:
+                envelope = t / 0.012
+            else:
+                envelope = math.exp(-22.0 * (t - 0.012))
+
+            sample_val = int(32767.0 * 0.45 * envelope * math.sin(2.0 * math.pi * freq * t))
+            sample_val = max(-32768, min(32767, sample_val))
+            frames.extend(struct.pack("<h", sample_val))
+
+        wf.writeframes(frames)
+    return output_path
+
+
+def format_ass_time(seconds: float) -> str:
+    """Format seconds into ASS timestamp H:MM:SS.cs"""
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = int(seconds % 60)
+    cs = int(round((seconds - int(seconds)) * 100))
+    if cs >= 100:
+        cs = 99
+    return f"{h}:{m:02d}:{s:02d}.{cs:02d}"
+
+
+def generate_kinetic_ass_subtitles(
+    transcript: List[Dict[str, Any]],
+    output_path: Path,
+    aspect_ratio: str = "16:9",
+) -> Optional[Path]:
+    """Generate styled ASS subtitle file with karaoke active-word highlights."""
+    if not transcript:
+        return None
+
+    is_vertical = aspect_ratio == "9:16"
+    res_x = 1080 if is_vertical else 1920
+    res_y = 1920 if is_vertical else 1080
+    font_size = 46 if is_vertical else 34
+    margin_v = 360 if is_vertical else 70  # Keep above IG/TikTok bottom controls
+
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {res_x}
+PlayResY: {res_y}
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: KineticSub,Segoe UI,{font_size},&H00FFFFFF,&H00F8BD38,&H000F172A,&H80000000,-1,0,0,0,100,100,0,0,1,3.2,1,2,30,30,{margin_v},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    events: List[str] = []
+
+    for seg in transcript:
+        words = seg.get("words") or []
+        if not words:
+            text = seg.get("text", "").strip()
+            if text:
+                st = format_ass_time(seg.get("start", 0.0))
+                et = format_ass_time(seg.get("end", 0.0))
+                events.append(f"Dialogue: 0,{st},{et},KineticSub,,0,0,0,,{text}")
+            continue
+
+        chunk_size = 4 if is_vertical else 5
+        for i in range(0, len(words), chunk_size):
+            chunk = words[i:i + chunk_size]
+            chunk_start = chunk[0].get("start", 0.0)
+            chunk_end = chunk[-1].get("end", chunk_start + 1.0)
+
+            for w_idx, active_word in enumerate(chunk):
+                w_start = format_ass_time(active_word.get("start", chunk_start))
+                w_end = format_ass_time(active_word.get("end", chunk_end))
+
+                # Assemble line with active word highlighted in Electric Sky Blue (&H00F8BD38&)
+                parts = []
+                for o_idx, other_word in enumerate(chunk):
+                    w_text = other_word.get("word", "").strip()
+                    if o_idx == w_idx:
+                        parts.append(f"{{\\c&H00F8BD38&\\b1}}{w_text}{{\\c&H00FFFFFF&\\b0}}")
+                    else:
+                        parts.append(w_text)
+                line_text = " ".join(parts)
+                events.append(f"Dialogue: 0,{w_start},{w_end},KineticSub,,0,0,0,,{line_text}")
+
+    if not events:
+        return None
+
+    full_ass = header + "\n".join(events) + "\n"
+    output_path.write_text(full_ass, encoding="utf-8")
+    return output_path
+
+
 def build_filtergraph_and_command(
     recording: Dict[str, Any],
     overlays: List[Dict[str, Any]],
     overlay_meta: List[Tuple[Path, int, int]],
     output_video_path: Path,
     aspect_ratio: str = "16:9",
+    burn_subtitles: bool = True,
+    enable_sfx: bool = True,
+    transcript: Optional[List[Dict[str, Any]]] = None,
 ) -> List[str]:
     """Build FFmpeg execution command and filtergraph."""
     ffmpeg_bin = get_ffmpeg_exe()
@@ -243,11 +361,18 @@ def build_filtergraph_and_command(
     for png_path, _, _ in overlay_meta:
         cmd.extend(["-loop", "1", "-i", str(png_path)])
 
+    # Optional SFX input
+    sfx_inp_idx: Optional[int] = None
+    has_audio = bool(recording.get("audio_path")) or True
+    if enable_sfx and overlays:
+        sfx_path = generate_sfx_pop_wav(TEMP_DIR / "cue_pop.wav")
+        cmd.extend(["-i", str(sfx_path)])
+        sfx_inp_idx = len(overlay_meta) + 1
+
     filter_chains = []
 
     if aspect_ratio == "9:16":
         canvas_w, canvas_h = 1080, 1920
-        # 1. Blurred background canvas + centered foreground recording
         filter_chains.append(
             "[0:v]split=2[main][bg];"
             "[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=25:5,eq=brightness=-0.18[bgblur];"
@@ -274,7 +399,6 @@ def build_filtergraph_and_command(
         fade_out_d = 0.4
         fade_out_st = max(start_t, end_t - fade_out_d)
 
-        # Alpha fade in and fade out on the looped overlay input
         fade_label = f"ov_fade{idx}"
         filter_chains.append(
             f"[{inp_idx}:v]format=rgba,fade=t=in:st={start_t}:d={fade_in_d}:alpha=1,"
@@ -287,12 +411,43 @@ def build_filtergraph_and_command(
         )
         base_label = next_base_label
 
+    # Burn kinetic ASS subtitles if enabled and transcript present
+    if burn_subtitles and transcript:
+        job_id = overlays[0].get("job_id") if overlays else "clip"
+        ass_path = TEMP_DIR / f"{job_id}_subs_{aspect_ratio.replace(':', 'x')}.ass"
+        generated_ass = generate_kinetic_ass_subtitles(transcript, ass_path, aspect_ratio=aspect_ratio)
+        if generated_ass and generated_ass.exists():
+            safe_ass = str(generated_ass.resolve()).replace("\\", "/").replace(":", "\\:")
+            next_base_label = "base_sub"
+            filter_chains.append(f"[{base_label}]subtitles='{safe_ass}'[{next_base_label}]")
+            base_label = next_base_label
+
+    # Mix audio SFX at cue start times if enabled
+    audio_map = "0:a?"
+    if sfx_inp_idx is not None and overlays:
+        try:
+            if len(overlays) == 1:
+                delay_ms = max(10, int(float(overlays[0].get("start_time", 0.0)) * 1000))
+                filter_chains.append(f"[{sfx_inp_idx}:a]adelay={delay_ms}|{delay_ms}[sfx_d0]")
+                filter_chains.append(f"[0:a][sfx_d0]amix=inputs=2:duration=first:dropout_transition=0[aout]")
+            else:
+                filter_chains.append(f"[{sfx_inp_idx}:a]asplit={len(overlays)}" + "".join(f"[sfx_sp{i}]" for i in range(len(overlays))))
+                for i, cue in enumerate(overlays):
+                    delay_ms = max(10, int(float(cue.get("start_time", 0.0)) * 1000))
+                    filter_chains.append(f"[sfx_sp{i}]adelay={delay_ms}|{delay_ms}[sfx_d{i}]")
+                d_inps = "".join(f"[sfx_d{i}]" for i in range(len(overlays)))
+                filter_chains.append(f"[0:a]{d_inps}amix=inputs={len(overlays) + 1}:duration=first:dropout_transition=0[aout]")
+            audio_map = "[aout]"
+        except Exception as e:
+            logger.warning(f"Failed to assemble SFX audio mix: {e}")
+            audio_map = "0:a?"
+
     full_filter = ";".join(filter_chains)
 
     cmd.extend([
         "-filter_complex", full_filter,
         "-map", f"[{base_label}]",
-        "-map", "0:a?",
+        "-map", audio_map,
         "-c:v", "libx264",
         "-preset", "fast",
         "-crf", "20",
@@ -307,7 +462,12 @@ def build_filtergraph_and_command(
     return cmd
 
 
-def composite_video_with_overlays(job_id: str, aspect_ratio: str = "16:9") -> Path:
+def composite_video_with_overlays(
+    job_id: str,
+    aspect_ratio: str = "16:9",
+    burn_subtitles: bool = True,
+    enable_sfx: bool = True,
+) -> Path:
     """Read recording & overlays for job, render infographic PNGs,
     execute FFmpeg composite filtergraph, and save final MP4.
     """
@@ -316,6 +476,15 @@ def composite_video_with_overlays(job_id: str, aspect_ratio: str = "16:9") -> Pa
         raise ValueError(f"No screen recording found for job {job_id}")
 
     overlays = list_video_overlays(job_id)
+
+    # Load transcript if available for kinetic subtitles
+    transcript = None
+    transcript_file = ROOT_DIR / "data" / "recordings" / f"{job_id}_transcript.json"
+    if transcript_file.exists():
+        try:
+            transcript = json.loads(transcript_file.read_text(encoding="utf-8"))
+        except Exception:
+            pass
 
     safe_ratio = "16x9" if aspect_ratio == "16:9" else "9x16"
     output_filename = f"autumn_{job_id[:8]}_{safe_ratio}.mp4"
@@ -339,6 +508,9 @@ def composite_video_with_overlays(job_id: str, aspect_ratio: str = "16:9") -> Pa
         overlay_meta=overlay_meta,
         output_video_path=output_path,
         aspect_ratio=aspect_ratio,
+        burn_subtitles=burn_subtitles,
+        enable_sfx=enable_sfx,
+        transcript=transcript,
     )
 
     logger.info(f"Running FFmpeg video composite for job {job_id} ({aspect_ratio})...")

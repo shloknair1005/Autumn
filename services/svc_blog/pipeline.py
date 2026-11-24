@@ -905,6 +905,33 @@ def run_blog_pipeline(job_id: str, transcript: str, template_id: str = "classic"
     title = draft.get("title", "Generated Blog Post")
     sections = draft.get("sections") or []
 
+    # Optional GitHub code snippet matching (C-70, C-71, C-72)
+    github_url = (opts or {}).get("github_repo_url")
+    if not github_url:
+        from shared.queries_jobs import get_job
+        job_data = get_job(job_id)
+        if job_data and job_data.get("options"):
+            github_url = job_data["options"].get("github_repo_url")
+
+    if github_url:
+        try:
+            from shared.github_indexer import index_repository
+            from services.svc_blog.code_matcher import match_code_blocks_to_sections
+            token = (opts or {}).get("github_token") or os.environ.get("GITHUB_TOKEN")
+            indexed = index_repository(github_url, token=token)
+            if indexed.get("blocks"):
+                sections = match_code_blocks_to_sections(
+                    sections=sections,
+                    indexed_blocks=indexed["blocks"],
+                    repo_url=indexed["repo_url"],
+                    branch=indexed.get("branch", "main"),
+                    topic=title,
+                )
+                draft["sections"] = sections
+                draft["github_repo_url"] = indexed["repo_url"]
+        except Exception as exc:
+            logger.warning(f"Failed to match GitHub code for job {job_id}: {exc}")
+
     # Infographics processing
     include_infographics = opts.get("include_infographics", True)
     rendered_infographics = []
@@ -1340,6 +1367,28 @@ def synthesize_all_blog_drafts(
     brand = get_brand_settings()
     topic = opts.get("topic") or ""
 
+    # Optional GitHub repository indexing for pre-computed drafts (C-70, C-71, C-72)
+    github_url = opts.get("github_repo_url")
+    if not github_url:
+        from shared.queries_jobs import get_job
+        job_data = get_job(job_id)
+        if job_data and job_data.get("options"):
+            github_url = job_data["options"].get("github_repo_url")
+
+    indexed_blocks = []
+    clean_repo_url = ""
+    branch_name = "main"
+    if github_url:
+        try:
+            from shared.github_indexer import index_repository
+            token = opts.get("github_token") or os.environ.get("GITHUB_TOKEN")
+            indexed = index_repository(github_url, token=token)
+            indexed_blocks = indexed.get("blocks") or []
+            clean_repo_url = indexed.get("repo_url") or github_url
+            branch_name = indexed.get("branch") or "main"
+        except Exception as err:
+            logger.warning(f"Failed to index GitHub repo {github_url} during pre-compute: {err}")
+
     templates = template_ids or ["classic", "how_to", "listicle"]
     results = []
     for tid in templates:
@@ -1351,6 +1400,20 @@ def synthesize_all_blog_drafts(
                 brand=brand,
             )
             draft_res["job_id"] = job_id
+
+            if indexed_blocks and draft_res.get("draft_data", {}).get("sections"):
+                from services.svc_blog.code_matcher import match_code_blocks_to_sections
+                from services.svc_blog.html_renderer import render_editorial_html
+                draft_res["draft_data"]["sections"] = match_code_blocks_to_sections(
+                    sections=draft_res["draft_data"]["sections"],
+                    indexed_blocks=indexed_blocks,
+                    repo_url=clean_repo_url,
+                    branch=branch_name,
+                    topic=topic,
+                )
+                draft_res["draft_data"]["github_repo_url"] = clean_repo_url
+                draft_res["preview_html"] = render_editorial_html(draft_res["draft_data"], brand)
+
             results.append(draft_res)
         except Exception as e:
             logger.warning(f"Failed to code-render draft for blog template '{tid}': {e}")

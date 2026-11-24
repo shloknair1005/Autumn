@@ -68,11 +68,14 @@
     jobId: null,
     jobData: null,
     draftsMap: new Map(), // key: `${format}:${templateId}` -> draft object
+    customDraftsMap: new Map(), // key: `${format}:${templateId}` -> custom edited draft object
     currentFormat: "carousel",
     currentTemplateId: "bold_editorial",
     currentSlide: 1,
     totalSlides: 1,
     isDrawerOpen: false,
+    isEditMode: false,
+    hasUnsavedStudioChanges: false,
   };
 
   function initTemplateStudio() {
@@ -104,6 +107,116 @@
     }
     if (btnFinalize) {
       btnFinalize.addEventListener("click", finalizeSelection);
+    }
+
+    // In-Studio Live Editing Controls
+    const btnEditMode = document.getElementById("btn-studio-edit-mode");
+    const btnSaveDraft = document.getElementById("btn-studio-save-draft");
+    const btnResetDraft = document.getElementById("btn-studio-reset-draft");
+
+    if (btnEditMode) {
+      btnEditMode.addEventListener("click", toggleStudioEditMode);
+    }
+    if (btnSaveDraft) {
+      btnSaveDraft.addEventListener("click", saveStudioDraft);
+    }
+    if (btnResetDraft) {
+      btnResetDraft.addEventListener("click", resetStudioDraft);
+    }
+
+    // GitHub Code Source Modal Wiring
+    const btnGhModal = document.getElementById("btn-studio-github-modal");
+    const ghModal = document.getElementById("studio-github-modal");
+    const btnCloseGhModal = document.getElementById("btn-close-github-modal");
+    const btnCancelGhModal = document.getElementById("btn-cancel-github-modal");
+    const btnApplyGhCode = document.getElementById("btn-apply-github-code");
+    const modalGhUrl = document.getElementById("modal-github-url");
+    const modalGhStatus = document.getElementById("modal-github-status");
+
+    if (btnGhModal && ghModal) {
+      btnGhModal.addEventListener("click", () => {
+        ghModal.style.display = "flex";
+        if (modalGhStatus) modalGhStatus.style.display = "none";
+        const currentDraft = state.draftsMap.get(`${state.currentFormat}:${state.currentTemplateId}`);
+        const currentUrl = currentDraft?.draft_data?.github_repo_url || "";
+        if (modalGhUrl && currentUrl) {
+          modalGhUrl.value = currentUrl;
+        }
+      });
+    }
+
+    const closeGhModal = () => {
+      if (ghModal) ghModal.style.display = "none";
+    };
+    if (btnCloseGhModal) btnCloseGhModal.addEventListener("click", closeGhModal);
+    if (btnCancelGhModal) btnCancelGhModal.addEventListener("click", closeGhModal);
+    if (ghModal) {
+      ghModal.addEventListener("click", (e) => {
+        if (e.target === ghModal) closeGhModal();
+      });
+    }
+
+    if (btnApplyGhCode) {
+      btnApplyGhCode.addEventListener("click", async () => {
+        const url = modalGhUrl ? modalGhUrl.value.trim() : "";
+        if (!url) {
+          alert("Please enter a valid GitHub repository URL.");
+          return;
+        }
+        if (!state.jobId) return;
+
+        if (modalGhStatus) {
+          modalGhStatus.style.display = "block";
+          modalGhStatus.style.background = "#0c4a6e";
+          modalGhStatus.style.color = "#38bdf8";
+          modalGhStatus.textContent = "⏳ Scanning repository and matching authentic code blocks...";
+        }
+        btnApplyGhCode.disabled = true;
+
+        try {
+          const res = await fetch(`/api/jobs/${state.jobId}/github-code/match`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              github_repo_url: url,
+              template_id: state.currentTemplateId,
+            }),
+          });
+          if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.detail || "Failed to match GitHub code blocks");
+          }
+          const data = await res.json();
+          const draftKey = `${state.currentFormat}:${state.currentTemplateId}`;
+          const existing = state.draftsMap.get(draftKey) || {};
+          existing.draft_data = data.draft_data;
+          existing.preview_html = data.preview_html;
+          state.draftsMap.set(draftKey, existing);
+
+          const iframe = document.getElementById("studio-preview-iframe");
+          if (iframe && data.preview_html) {
+            iframe.srcdoc = data.preview_html;
+          }
+
+          if (modalGhStatus) {
+            modalGhStatus.style.background = "#064e3b";
+            modalGhStatus.style.color = "#34d399";
+            modalGhStatus.textContent = `✅ Success! Matched ${data.matched_blocks_count || 1} authentic code block(s) from GitHub.`;
+          }
+
+          setTimeout(() => {
+            closeGhModal();
+            btnApplyGhCode.disabled = false;
+          }, 1200);
+        } catch (err) {
+          if (modalGhStatus) {
+            modalGhStatus.style.background = "#450a0a";
+            modalGhStatus.style.color = "#f87171";
+            modalGhStatus.textContent = `❌ ${err.message}`;
+          }
+          btnApplyGhCode.disabled = false;
+        }
+      });
     }
 
     // Ratio toggle buttons
@@ -300,13 +413,28 @@
       stepper.style.display = "none";
     }
 
+    const btnGhModal = document.getElementById("btn-studio-github-modal");
+    if (btnGhModal) {
+      btnGhModal.style.display = format === "blog" ? "inline-flex" : "none";
+    }
+
     const draftKey = `${format}:${templateId}`;
-    const draft = state.draftsMap.get(draftKey);
+    const customDraft = state.customDraftsMap.get(draftKey);
+    const draft = customDraft || state.draftsMap.get(draftKey);
     const iframe = document.getElementById("studio-preview-iframe");
+
+    // Update reset/save draft buttons visibility
+    const btnResetDraft = document.getElementById("btn-studio-reset-draft");
+    const btnSaveDraft = document.getElementById("btn-studio-save-draft");
+    if (btnResetDraft) btnResetDraft.style.display = customDraft ? "inline-flex" : "none";
+    if (btnSaveDraft) btnSaveDraft.style.display = state.hasUnsavedStudioChanges ? "inline-flex" : "none";
 
     if (draft && draft.preview_html) {
       // 0ms INSTANT SWITCHING VIA SRCDOC
       iframe.srcdoc = draft.preview_html;
+      iframe.onload = () => {
+        applyStudioEditModeToIframe();
+      };
 
       // Update slide counts if carousel
       if (format === "carousel") {
@@ -356,6 +484,166 @@
         }
       }
     }
+  }
+
+  function toggleStudioEditMode() {
+    state.isEditMode = !state.isEditMode;
+    const btn = document.getElementById("btn-studio-edit-mode");
+    if (btn) {
+      if (state.isEditMode) {
+        btn.textContent = "👁️ View Mode";
+        btn.style.background = "#0284c7";
+        btn.style.color = "#ffffff";
+        btn.style.borderColor = "#38bdf8";
+      } else {
+        btn.textContent = "✏️ Edit Mode";
+        btn.style.background = "#0f172a";
+        btn.style.color = "#38bdf8";
+        btn.style.borderColor = "#0284c7";
+      }
+    }
+    applyStudioEditModeToIframe();
+  }
+
+  function applyStudioEditModeToIframe() {
+    const iframe = document.getElementById("studio-preview-iframe");
+    if (!iframe) return;
+    try {
+      const doc = iframe.contentDocument || iframe.contentWindow?.document;
+      if (!doc) return;
+
+      let styleTag = doc.getElementById("autumn-editable-style");
+      if (!styleTag) {
+        styleTag = doc.createElement("style");
+        styleTag.id = "autumn-editable-style";
+        styleTag.textContent = `
+          [contenteditable="true"] {
+            outline: 1.5px dashed rgba(2, 132, 199, 0.5) !important;
+            border-radius: 4px !important;
+            cursor: text !important;
+            transition: outline 0.15s ease, background 0.15s ease !important;
+          }
+          [contenteditable="true"]:hover {
+            outline: 1.5px dashed #0284c7 !important;
+            background: rgba(2, 132, 199, 0.08) !important;
+          }
+          [contenteditable="true"]:focus {
+            outline: 2px solid #0284c7 !important;
+            background: rgba(2, 132, 199, 0.12) !important;
+          }
+        `;
+        doc.head.appendChild(styleTag);
+      }
+
+      const selector = "h1, h2, h3, h4, p, li, span.font-bold, .text-center div, .slide-headline, .slide-kicker, .slide-subtitle, .highlight, .highlight-box, .stat-number, .stat-label, .stat-delta, .quote-body, .quote-author, .quote-cite, .milestone-title, .milestone-desc, .journey-step, .kicker-badge, .badge, .node-label, .node-title, .node-sub, .node-desc, .comp-title, .comp-desc, .layer-title, .pillar-title, .rule-title, .rule-desc, .anti-pattern-item, .matrix-cell-title, .matrix-cell-desc, .takeaway-text, .step-badge, .step-title, .step-desc, .metric-pill, .summary-quote, .editorial-red-box, .font-editorial-condensed, [data-field]";
+
+      doc.querySelectorAll(selector).forEach((el) => {
+        if (el.classList.contains("editorial-slide") || el.classList.contains("slide-card") || el.id?.startsWith("slide-")) return;
+        if (state.isEditMode) {
+          el.setAttribute("contenteditable", "true");
+          el.setAttribute("spellcheck", "false");
+        } else {
+          el.removeAttribute("contenteditable");
+        }
+      });
+
+      if (!doc._autumnStudioInputBound) {
+        doc._autumnStudioInputBound = true;
+        doc.addEventListener("input", () => {
+          state.hasUnsavedStudioChanges = true;
+          const btnSave = document.getElementById("btn-studio-save-draft");
+          const btnReset = document.getElementById("btn-studio-reset-draft");
+          if (btnSave) btnSave.style.display = "inline-flex";
+          if (btnReset) btnReset.style.display = "inline-flex";
+        });
+      }
+    } catch (e) {
+      console.warn("applyStudioEditModeToIframe warning", e);
+    }
+  }
+
+  function saveStudioDraft() {
+    const iframe = document.getElementById("studio-preview-iframe");
+    if (!iframe) return;
+    try {
+      const doc = iframe.contentDocument || iframe.contentWindow?.document;
+      if (!doc) return;
+
+      const draftKey = `${state.currentFormat}:${state.currentTemplateId}`;
+      const cleanHtml = "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
+
+      // Extract custom slide fields
+      const slideCards = doc.querySelectorAll(".editorial-slide, [id^='slide-'], .slide-card, .deck-slide, section");
+      const slides = [];
+      slideCards.forEach((sCard, sIdx) => {
+        const headline = (sCard.querySelector("[data-field='headline'], [data-field='title'], h2, h3, .font-extrabold, .font-bold")?.innerText || "").trim();
+        const kicker = (sCard.querySelector("[data-field='kicker']")?.innerText || "").trim();
+        const bullets = Array.from(sCard.querySelectorAll("li, p, .text-stone-800, .text-xs, span")).map((el) => el.innerText.trim()).filter(Boolean);
+        const customFields = {};
+        sCard.querySelectorAll("[data-field]").forEach((el) => {
+          const fieldName = el.getAttribute("data-field");
+          const subIdx = el.getAttribute("data-sub-idx");
+          const textVal = el.innerText.trim();
+          if (subIdx !== null && subIdx !== undefined) {
+            if (!customFields[fieldName]) customFields[fieldName] = [];
+            const idxNum = parseInt(subIdx, 10);
+            customFields[fieldName][idxNum] = textVal;
+          } else {
+            customFields[fieldName] = textVal;
+          }
+        });
+        slides.push({
+          n: sIdx + 1,
+          title: headline || `Slide ${sIdx + 1}`,
+          headline: headline || `Slide ${sIdx + 1}`,
+          kicker: kicker || undefined,
+          bullets: bullets.slice(0, 12),
+          custom_fields: customFields,
+        });
+      });
+
+      const title = (doc.querySelector("h1, h2")?.innerText || `${state.currentTemplateId} Custom Draft`).trim();
+      const customDraft = {
+        preview_html: cleanHtml,
+        draft_data: { title, slides },
+      };
+
+      state.customDraftsMap.set(draftKey, customDraft);
+      const originalDraft = state.draftsMap.get(draftKey);
+      if (originalDraft) {
+        originalDraft.preview_html = cleanHtml;
+        originalDraft.draft_data = customDraft.draft_data;
+      }
+
+      state.hasUnsavedStudioChanges = false;
+      const btnSave = document.getElementById("btn-studio-save-draft");
+      if (btnSave) {
+        btnSave.textContent = "✓ Draft Saved";
+        setTimeout(() => {
+          if (btnSave) btnSave.textContent = "💾 Save Draft";
+        }, 2000);
+      }
+    } catch (e) {
+      console.error("Save studio draft error", e);
+      alert("Failed to save draft in Studio: " + e.message);
+    }
+  }
+
+  function resetStudioDraft() {
+    const draftKey = `${state.currentFormat}:${state.currentTemplateId}`;
+    if (!state.customDraftsMap.has(draftKey)) return;
+    const confirmed = confirm("Discard your custom in-studio edits for this template and restore the original generated draft?");
+    if (!confirmed) return;
+
+    state.customDraftsMap.delete(draftKey);
+    state.hasUnsavedStudioChanges = false;
+    const btnSave = document.getElementById("btn-studio-save-draft");
+    const btnReset = document.getElementById("btn-studio-reset-draft");
+    if (btnSave) btnSave.style.display = "none";
+    if (btnReset) btnReset.style.display = "none";
+
+    // Reload template preview
+    selectTemplate(state.currentFormat, state.currentTemplateId);
   }
 
   function toggleSummaryDrawer(open) {
@@ -409,7 +697,15 @@
   async function finalizeSelection() {
     if (!state.jobId) return;
     const meta = (TEMPLATE_METADATA[state.currentFormat] || {})[state.currentTemplateId] || { name: state.currentTemplateId };
-    const confirmed = confirm(`Finalize and render high-resolution assets using "${meta.name}"?\n\nThis will run a targeted AI narrative expansion specifically for this template, then render 1080x1350 PNG slides, an animated 6-second MP4 reel, and standalone publication files.`);
+    const draftKey = `${state.currentFormat}:${state.currentTemplateId}`;
+    const customDraft = state.customDraftsMap.get(draftKey);
+    const hasCustomEdits = !!customDraft;
+
+    const message = hasCustomEdits
+      ? `Finalize and render high-resolution assets using "${meta.name}"?\n\n✨ Your custom in-studio edits will be promoted directly into the final assets.\n\nThis will render 1080x1350 PNG slides, an animated 6-second MP4 reel, and standalone publication files.`
+      : `Finalize and render high-resolution assets using "${meta.name}"?\n\nThis will run a targeted AI narrative expansion specifically for this template, then render 1080x1350 PNG slides, an animated 6-second MP4 reel, and standalone publication files.`;
+
+    const confirmed = confirm(message);
     if (!confirmed) return;
 
     const btnFinalize = document.getElementById("btn-finalize-template");
@@ -426,7 +722,8 @@
         body: JSON.stringify({
           format: state.currentFormat,
           template_id: state.currentTemplateId,
-          expand_with_ai: true,
+          expand_with_ai: !hasCustomEdits,
+          custom_draft: customDraft || undefined,
         }),
       });
 

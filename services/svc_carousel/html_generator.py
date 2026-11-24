@@ -75,9 +75,9 @@ def _render_hook_circuit(slide: Dict[str, Any], brand_cat: str, brand_series: st
         color_class = "sky" if idx == 0 else ("emerald" if idx == 1 else "purple")
         nodes_html.append(f"""
           <div class="text-center z-10 flex-1">
-            <div class="w-10 h-10 rounded-lg bg-{color_class}-100 border border-{color_class}-300 flex items-center justify-center text-{color_class}-700 font-bold text-sm mx-auto shadow-sm">{badge}</div>
-            <div class="text-[10px] font-bold text-stone-800 mt-1.5">{n_title}</div>
-            <div class="text-[8.5px] text-stone-500">{n_sub}</div>
+            <div class="w-10 h-10 rounded-lg bg-{color_class}-100 border border-{color_class}-300 flex items-center justify-center text-{color_class}-700 font-bold text-sm mx-auto shadow-sm" data-field="circuit_node_badge" data-sub-idx="{idx}">{badge}</div>
+            <div class="text-[10px] font-bold text-stone-800 mt-1.5" data-field="circuit_node_title" data-sub-idx="{idx}">{n_title}</div>
+            <div class="text-[8.5px] text-stone-500" data-field="circuit_node_sub" data-sub-idx="{idx}">{n_sub}</div>
           </div>
         """)
         if idx < min(len(nodes), 3) - 1:
@@ -90,9 +90,9 @@ def _render_hook_circuit(slide: Dict[str, Any], brand_cat: str, brand_series: st
           <span class="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-700">{brand_cat}</span>
           <span class="text-[10px] font-bold tracking-widest uppercase text-stone-400">{counter}</span>
         </div>
-        <div class="text-[11px] font-bold uppercase tracking-wider text-rose-600 mb-2">{kicker}</div>
-        <h2 class="text-[25px] font-extrabold text-stone-900 leading-[1.2] tracking-tight">{title}</h2>
-        <p class="text-[13px] text-stone-600 font-normal mt-2.5 leading-relaxed">{subtitle}</p>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-rose-600 mb-2" data-field="kicker">{kicker}</div>
+        <h2 class="text-[25px] font-extrabold text-stone-900 leading-[1.2] tracking-tight" data-field="headline">{title}</h2>
+        <p class="text-[13px] text-stone-600 font-normal mt-2.5 leading-relaxed" data-field="subtitle">{subtitle}</p>
       </div>
 
       <div class="my-auto py-2">
@@ -125,8 +125,8 @@ def _render_comparison(slide: Dict[str, Any], brand_cat: str, counter: str, swip
         "points": ["Record a 10m raw demo or outline", "Automated extraction and audit", "Git push: developer involvement done"],
     }
 
-    old_bullets = "".join([f"<li>&bull; {_escape(p)}</li>" for p in old_way.get("points", [])[:3]])
-    new_bullets = "".join([f"<li>&bull; {_escape(p)}</li>" for p in new_way.get("points", [])[:3]])
+    old_bullets = "".join([f'<li data-field="old_way_point" data-sub-idx="{p_idx}">&bull; {_escape(p)}</li>' for p_idx, p in enumerate(old_way.get("points", [])[:3])])
+    new_bullets = "".join([f'<li data-field="new_way_point" data-sub-idx="{p_idx}">&bull; {_escape(p)}</li>' for p_idx, p in enumerate(new_way.get("points", [])[:3])])
 
     return f"""
       <div>
@@ -134,15 +134,15 @@ def _render_comparison(slide: Dict[str, Any], brand_cat: str, counter: str, swip
           <span class="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-700">{brand_cat}</span>
           <span class="text-[10px] font-bold tracking-widest uppercase text-stone-400">{counter}</span>
         </div>
-        <div class="text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-1">{kicker}</div>
-        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight">{title}</h2>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-1" data-field="kicker">{kicker}</div>
+        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight" data-field="headline">{title}</h2>
       </div>
 
       <div class="space-y-2.5 my-auto">
         <div class="bg-rose-50/70 border border-rose-200 rounded-xl p-3">
           <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[11px] font-extrabold text-rose-700 uppercase tracking-wide">&#10007; {_escape(old_way.get('label'))}</span>
-            <span class="text-[10px] font-bold text-rose-600 bg-rose-100 px-2 py-0.5 rounded">{_escape(old_way.get('badge'))}</span>
+            <span class="text-[11px] font-extrabold text-rose-700 uppercase tracking-wide" data-field="old_way_label">&#10007; {_escape(old_way.get('label'))}</span>
+            <span class="text-[10px] font-bold text-rose-600 bg-rose-100 px-2 py-0.5 rounded" data-field="old_way_badge">{_escape(old_way.get('badge'))}</span>
           </div>
           <ul class="text-[11px] text-rose-950 space-y-1">
             {old_bullets}
@@ -151,8 +151,8 @@ def _render_comparison(slide: Dict[str, Any], brand_cat: str, counter: str, swip
 
         <div class="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3">
           <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wide">&#10003; {_escape(new_way.get('label'))}</span>
-            <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded">{_escape(new_way.get('badge'))}</span>
+            <span class="text-[11px] font-extrabold text-emerald-800 uppercase tracking-wide" data-field="new_way_label">&#10003; {_escape(new_way.get('label'))}</span>
+            <span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded" data-field="new_way_badge">{_escape(new_way.get('badge'))}</span>
           </div>
           <ul class="text-[11px] text-emerald-950 space-y-1">
             {new_bullets}
@@ -180,7 +180,7 @@ def _render_pipeline_steps(slide: Dict[str, Any], brand_cat: str, counter: str, 
     }
 
     steps_html = []
-    for stp in steps[:2]:
+    for stp_idx, stp in enumerate(steps[:2]):
         s_num = stp.get("num", 1)
         s_title = _escape(stp.get("title", f"Step {s_num}"))
         s_badge = _escape(stp.get("badge", "Verified"))
@@ -191,10 +191,10 @@ def _render_pipeline_steps(slide: Dict[str, Any], brand_cat: str, counter: str, 
         steps_html.append(f"""
           <div class="{card_class} border rounded-xl p-3 shadow-sm">
             <div class="flex items-center justify-between text-[11.5px] font-bold text-stone-900">
-              <span>{s_num}. {s_title}</span>
-              <span class="text-[9.5px] font-mono {badge_class} px-1.5 py-0.5 rounded">{s_badge}</span>
+              <span data-field="step_title" data-sub-idx="{stp_idx}">{s_num}. {s_title}</span>
+              <span class="text-[9.5px] font-mono {badge_class} px-1.5 py-0.5 rounded" data-field="step_badge" data-sub-idx="{stp_idx}">{s_badge}</span>
             </div>
-            <p class="text-[10.5px] text-stone-600 mt-1">{code_tag}{s_desc}</p>
+            <p class="text-[10.5px] text-stone-600 mt-1" data-field="step_desc" data-sub-idx="{stp_idx}">{code_tag}{s_desc}</p>
           </div>
         """)
 
@@ -204,15 +204,15 @@ def _render_pipeline_steps(slide: Dict[str, Any], brand_cat: str, counter: str, 
           <span class="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-700">{brand_cat}</span>
           <span class="text-[10px] font-bold tracking-widest uppercase text-stone-400">{counter}</span>
         </div>
-        <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-600 mb-1">{kicker}</div>
-        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight">{title}</h2>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-600 mb-1" data-field="kicker">{kicker}</div>
+        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight" data-field="headline">{title}</h2>
       </div>
 
       <div class="space-y-2 my-auto">
         {"".join(steps_html)}
         <div class="bg-rose-50/80 border border-rose-200 rounded-xl p-2.5">
-          <div class="text-[10.5px] font-bold text-rose-800">&#9888; {_escape(warning_box.get('title'))}:</div>
-          <p class="text-[10px] text-rose-900 mt-0.5">{_escape(warning_box.get('desc'))}</p>
+          <div class="text-[10.5px] font-bold text-rose-800" data-field="warning_title">&#9888; {_escape(warning_box.get('title'))}:</div>
+          <p class="text-[10px] text-rose-900 mt-0.5" data-field="warning_desc">{_escape(warning_box.get('desc'))}</p>
         </div>
       </div>
 
@@ -233,7 +233,7 @@ def _render_multiplier_streams(slide: Dict[str, Any], brand_cat: str, counter: s
     ]
 
     boxes_html = []
-    for st in streams[:3]:
+    for st_idx, st in enumerate(streams[:3]):
         color = st.get("color", "teal")
         b_title = _escape(st.get("title", "Asset Stream"))
         b_badge = _escape(st.get("badge", "Deliverable"))
@@ -241,10 +241,10 @@ def _render_multiplier_streams(slide: Dict[str, Any], brand_cat: str, counter: s
         boxes_html.append(f"""
           <div class="bg-{color}-50/80 border border-{color}-200 rounded-xl p-3">
             <div class="flex items-center justify-between text-[11.5px] font-bold text-{color}-900">
-              <span>&#9642; {b_title}</span>
-              <span class="text-[9.5px] font-semibold text-{color}-700">{b_badge}</span>
+              <span data-field="stream_title" data-sub-idx="{st_idx}">&#9642; {b_title}</span>
+              <span class="text-[9.5px] font-semibold text-{color}-700" data-field="stream_badge" data-sub-idx="{st_idx}">{b_badge}</span>
             </div>
-            <p class="text-[10.5px] text-{color}-950 mt-1">{b_desc}</p>
+            <p class="text-[10.5px] text-{color}-950 mt-1" data-field="stream_desc" data-sub-idx="{st_idx}">{b_desc}</p>
           </div>
         """)
 
@@ -254,8 +254,8 @@ def _render_multiplier_streams(slide: Dict[str, Any], brand_cat: str, counter: s
           <span class="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-700">{brand_cat}</span>
           <span class="text-[10px] font-bold tracking-widest uppercase text-stone-400">{counter}</span>
         </div>
-        <div class="text-[11px] font-bold uppercase tracking-wider text-purple-600 mb-1">{kicker}</div>
-        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight">{title}</h2>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-purple-600 mb-1" data-field="kicker">{kicker}</div>
+        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight" data-field="headline">{title}</h2>
       </div>
 
       <div class="space-y-2 my-auto">
@@ -284,16 +284,16 @@ def _render_metric_grid_cta(slide: Dict[str, Any], brand_cat: str, brand_handle:
     }
 
     grid_items = []
-    for m in metrics[:4]:
+    for m_idx, m in enumerate(metrics[:4]):
         val = _escape(m.get("val", "100%"))
         label = _escape(m.get("label", "Metric"))
         sub = _escape(m.get("sub", ""))
         color = m.get("color", "stone-900")
         grid_items.append(f"""
           <div class="bg-white border border-[#E7E4DD] rounded-xl p-2.5 text-center shadow-sm">
-            <div class="text-2xl font-extrabold text-{color}">{val}</div>
-            <div class="text-[10px] font-bold text-stone-500 uppercase mt-0.5">{label}</div>
-            <div class="text-[9px] text-emerald-600 mt-0.5 font-semibold">{sub}</div>
+            <div class="text-2xl font-extrabold text-{color}" data-field="metric_val" data-sub-idx="{m_idx}">{val}</div>
+            <div class="text-[10px] font-bold text-stone-500 uppercase mt-0.5" data-field="metric_label" data-sub-idx="{m_idx}">{label}</div>
+            <div class="text-[9px] text-emerald-600 mt-0.5 font-semibold" data-field="metric_sub" data-sub-idx="{m_idx}">{sub}</div>
           </div>
         """)
 
@@ -305,8 +305,8 @@ def _render_metric_grid_cta(slide: Dict[str, Any], brand_cat: str, brand_handle:
           <span class="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-700">{brand_cat}</span>
           <span class="text-[10px] font-bold tracking-widest uppercase text-stone-400">{counter}</span>
         </div>
-        <div class="text-[11px] font-bold uppercase tracking-wider text-amber-600 mb-1">{kicker}</div>
-        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight">{title}</h2>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-amber-600 mb-1" data-field="kicker">{kicker}</div>
+        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight" data-field="headline">{title}</h2>
       </div>
 
       <div class="space-y-2.5 my-auto">
@@ -314,8 +314,8 @@ def _render_metric_grid_cta(slide: Dict[str, Any], brand_cat: str, brand_handle:
           {"".join(grid_items)}
         </div>
         <div class="bg-stone-900 text-white rounded-xl p-2.5 text-center shadow-sm">
-          <div class="text-[11.5px] font-bold">{_escape(cta_box.get('title'))}</div>
-          <div class="text-[10px] text-stone-400 mt-0.5">{_escape(cta_box.get('sub'))}</div>
+          <div class="text-[11.5px] font-bold" data-field="cta_title">{_escape(cta_box.get('title'))}</div>
+          <div class="text-[10px] text-stone-400 mt-0.5" data-field="cta_sub">{_escape(cta_box.get('sub'))}</div>
         </div>
       </div>
 
@@ -332,7 +332,7 @@ def _render_fallback_card(slide: Dict[str, Any], brand_cat: str, counter: str, s
     bullets_html = "".join([
         f'<div class="bg-white border border-[#E7E4DD] rounded-xl p-3 shadow-sm flex items-start gap-2.5">'
         f'<span class="w-5 h-5 rounded-full bg-sky-100 text-sky-700 font-bold text-xs flex items-center justify-center shrink-0">{idx+1}</span>'
-        f'<span class="text-xs text-stone-800 leading-relaxed">{_escape(b)}</span></div>'
+        f'<span class="text-xs text-stone-800 leading-relaxed" data-field="bullet" data-sub-idx="{idx}">{_escape(b)}</span></div>'
         for idx, b in enumerate(bullets[:4])
     ])
 
@@ -342,8 +342,8 @@ def _render_fallback_card(slide: Dict[str, Any], brand_cat: str, counter: str, s
           <span class="text-[10px] font-bold tracking-[0.2em] uppercase text-sky-700">{brand_cat}</span>
           <span class="text-[10px] font-bold tracking-widest uppercase text-stone-400">{counter}</span>
         </div>
-        <div class="text-[11px] font-bold uppercase tracking-wider text-sky-600 mb-1">KEY INSIGHT</div>
-        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight">{title}</h2>
+        <div class="text-[11px] font-bold uppercase tracking-wider text-sky-600 mb-1" data-field="kicker">KEY INSIGHT</div>
+        <h2 class="text-[22px] font-extrabold text-stone-900 leading-tight tracking-tight" data-field="headline">{title}</h2>
       </div>
 
       <div class="space-y-2 my-auto">
@@ -1101,23 +1101,23 @@ def _render_bold_editorial_hook(slide: Dict[str, Any], brand_cat: str, brand_ser
 
       <div class="flex-1 flex flex-col justify-between py-1">
         <div>
-          <div class="font-editorial-condensed text-[48px] font-black text-stone-950 leading-[0.88] tracking-tight">{pre_h}</div>
-          <div class="font-editorial-condensed text-[48px] font-black text-rose-600 leading-[0.88] tracking-tight">{accent_h}</div>
+          <div class="font-editorial-condensed text-[48px] font-black text-stone-950 leading-[0.88] tracking-tight" data-field="headline_pre">{pre_h}</div>
+          <div class="font-editorial-condensed text-[48px] font-black text-rose-600 leading-[0.88] tracking-tight" data-field="headline_accent">{accent_h}</div>
           
           <div class="flex items-center gap-2.5 my-1.5">
             <span class="font-editorial-condensed text-[42px] font-black text-stone-950 leading-none">AT</span>
             <div class="bg-[#0A2540] text-white px-3.5 py-1 rounded-sm flex items-center gap-2 shadow-sm">
               <svg class="w-4 h-4 text-sky-400 fill-current" viewBox="0 0 24 24"><path d="M14 2L4 22h6l4-8 6-12h-6z"/></svg>
-              <span class="font-black tracking-tight text-[15px] font-editorial-body">{brand_name}</span>
+              <span class="font-black tracking-tight text-[15px] font-editorial-body" data-field="brand_name">{brand_name}</span>
             </div>
           </div>
 
           <div class="font-editorial-condensed text-[42px] font-black text-stone-950 leading-[0.88]">AS A</div>
           <div class="mt-1">
-            <span class="editorial-red-box inline-block bg-rose-600 text-white font-editorial-condensed text-[38px] font-black px-3 py-0.5 rounded-xs tracking-tight shadow-xs leading-none">{boxed_kw}</span>
+            <span class="editorial-red-box inline-block bg-rose-600 text-white font-editorial-condensed text-[38px] font-black px-3 py-0.5 rounded-xs tracking-tight shadow-xs leading-none" data-field="boxed_keyword">{boxed_kw}</span>
           </div>
 
-          <div class="tracking-[0.25em] text-[10.5px] font-black text-stone-900 uppercase mt-4 mb-3 border-b-2 border-stone-950 pb-1 inline-block">
+          <div class="tracking-[0.25em] text-[10.5px] font-black text-stone-900 uppercase mt-4 mb-3 border-b-2 border-stone-950 pb-1 inline-block" data-field="kicker">
             {kicker}
           </div>
         </div>
@@ -1125,8 +1125,8 @@ def _render_bold_editorial_hook(slide: Dict[str, Any], brand_cat: str, brand_ser
         <!-- Anchor Stat & Hero Product Graphic -->
         <div class="flex items-end justify-between gap-3 mt-auto mb-3">
           <div>
-            <div class="text-[12px] font-black text-stone-950 uppercase tracking-tight">{stat_label}</div>
-            <div class="font-editorial-condensed text-[38px] font-black text-rose-600 leading-none tracking-tight mt-0.5">
+            <div class="text-[12px] font-black text-stone-950 uppercase tracking-tight" data-field="anchor_stat_label">{stat_label}</div>
+            <div class="font-editorial-condensed text-[38px] font-black text-rose-600 leading-none tracking-tight mt-0.5" data-field="anchor_stat_value">
               {stat_val}
             </div>
           </div>
@@ -1165,12 +1165,12 @@ def _render_bold_editorial_journey(slide: Dict[str, Any], brand_cat: str, brand_
         circle_bg = "bg-rose-600" if (idx % 2 == 0) else "bg-stone-950"
         items_html.append(f"""
           <div class="relative z-10 flex items-start gap-3">
-            <div class="w-6 h-6 rounded-full {circle_bg} text-white flex items-center justify-center font-black text-[9px] shrink-0 shadow-xs -ml-3">
+            <div class="w-6 h-6 rounded-full {circle_bg} text-white flex items-center justify-center font-black text-[9px] shrink-0 shadow-xs -ml-3" data-field="milestone_num" data-sub-idx="{idx}">
               {num}
             </div>
             <div class="min-w-0 flex-1 pt-0.5">
-              <div class="text-[12px] font-black text-stone-950 leading-tight">{t}</div>
-              <div class="text-[9.5px] font-medium text-stone-700 leading-snug mt-0.5">{d}</div>
+              <div class="text-[12px] font-black text-stone-950 leading-tight" data-field="milestone_title" data-sub-idx="{idx}">{t}</div>
+              <div class="text-[9.5px] font-medium text-stone-700 leading-snug mt-0.5" data-field="milestone_desc" data-sub-idx="{idx}">{d}</div>
             </div>
           </div>
         """)
@@ -1183,8 +1183,8 @@ def _render_bold_editorial_journey(slide: Dict[str, Any], brand_cat: str, brand_
           <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7"/></svg>
         </div>
         <div class="min-w-0 flex-1 pt-0.5">
-          <div class="text-[12px] font-black text-stone-950 leading-tight">{final_title}</div>
-          {f'<div class="text-[9.5px] font-medium text-stone-700 leading-snug mt-0.5">{final_desc}</div>' if final_desc else ''}
+          <div class="text-[12px] font-black text-stone-950 leading-tight" data-field="final_milestone_title">{final_title}</div>
+          {f'<div class="text-[9.5px] font-medium text-stone-700 leading-snug mt-0.5" data-field="final_milestone_desc">{final_desc}</div>' if final_desc else ''}
         </div>
       </div>
     """
@@ -1196,9 +1196,9 @@ def _render_bold_editorial_journey(slide: Dict[str, Any], brand_cat: str, brand_
 
       <div class="flex-1 flex flex-col justify-between py-1">
         <div>
-          <div class="font-editorial-condensed text-[44px] font-black text-stone-950 leading-[0.9] tracking-tight">{h_black}</div>
+          <div class="font-editorial-condensed text-[44px] font-black text-stone-950 leading-[0.9] tracking-tight" data-field="headline_pre">{h_black}</div>
           <div class="mt-1">
-            <span class="editorial-red-box inline-block bg-rose-600 text-white font-editorial-condensed text-[34px] font-black px-2.5 py-0.5 rounded-xs tracking-tight shadow-xs leading-none">{boxed_kw}</span>
+            <span class="editorial-red-box inline-block bg-rose-600 text-white font-editorial-condensed text-[34px] font-black px-2.5 py-0.5 rounded-xs tracking-tight shadow-xs leading-none" data-field="boxed_keyword">{boxed_kw}</span>
           </div>
         </div>
 
@@ -1223,7 +1223,7 @@ def _render_bold_editorial_proof_matrix(slide: Dict[str, Any], brand_cat: str, b
     punchline = _escape(slide.get("bottom_punchline") or "BRING ONE REAL EXAMPLE FOR EACH.")
 
     rows_html = []
-    for r in rows:
+    for r_idx, r in enumerate(rows):
         if isinstance(r, dict):
             left_val = _escape(r.get("left") or r.get("skill") or r.get("trait") or "")
             right_val = _escape(r.get("right") or r.get("proof") or r.get("show") or "")
@@ -1232,9 +1232,9 @@ def _render_bold_editorial_proof_matrix(slide: Dict[str, Any], brand_cat: str, b
             right_val = ""
         rows_html.append(f"""
           <div class="flex items-center justify-between gap-1 py-1.5 border-b border-stone-200/80 last:border-0">
-            <div class="w-[36%] text-[11px] font-extrabold text-stone-950 leading-tight shrink-0">{left_val}</div>
+            <div class="w-[36%] text-[11px] font-extrabold text-stone-950 leading-tight shrink-0" data-field="row_left" data-sub-idx="{r_idx}">{left_val}</div>
             <div class="text-rose-600 font-black text-[13px] px-1 shrink-0">&rarr;</div>
-            <div class="flex-1 text-[10.5px] font-medium text-stone-800 leading-snug pl-1">{right_val}</div>
+            <div class="flex-1 text-[10.5px] font-medium text-stone-800 leading-snug pl-1" data-field="row_right" data-sub-idx="{r_idx}">{right_val}</div>
           </div>
         """)
 
@@ -1246,24 +1246,24 @@ def _render_bold_editorial_proof_matrix(slide: Dict[str, Any], brand_cat: str, b
       <div class="flex-1 flex flex-col justify-between py-1">
         <div>
           <div class="flex items-center gap-2">
-            <span class="font-editorial-condensed text-[44px] font-black text-stone-950 leading-none tracking-tight">{h1}</span>
-            <span class="editorial-red-box inline-block bg-rose-600 text-white font-editorial-condensed text-[38px] font-black px-2.5 py-0.5 rounded-xs tracking-tight shadow-xs leading-none">{boxed_kw}</span>
+            <span class="font-editorial-condensed text-[44px] font-black text-stone-950 leading-none tracking-tight" data-field="headline_pre">{h1}</span>
+            <span class="editorial-red-box inline-block bg-rose-600 text-white font-editorial-condensed text-[38px] font-black px-2.5 py-0.5 rounded-xs tracking-tight shadow-xs leading-none" data-field="boxed_keyword">{boxed_kw}</span>
           </div>
-          <div class="font-editorial-condensed text-[44px] font-black text-stone-950 leading-none tracking-tight mt-0.5">{h2}</div>
+          <div class="font-editorial-condensed text-[44px] font-black text-stone-950 leading-none tracking-tight mt-0.5" data-field="headline_accent">{h2}</div>
         </div>
 
         <div class="my-auto py-2">
           <div class="flex items-center justify-between text-[10px] font-black tracking-widest uppercase text-stone-900 pb-1.5 border-b-2 border-stone-950 mb-1">
-            <span class="w-[36%]">{left_title}</span>
+            <span class="w-[36%]" data-field="left_col_title">{left_title}</span>
             <span class="w-4 shrink-0"></span>
-            <span class="flex-1 pl-1">{right_title}</span>
+            <span class="flex-1 pl-1" data-field="right_col_title">{right_title}</span>
           </div>
 
           <div class="space-y-0.5">
             {"".join(rows_html)}
           </div>
 
-          <div class="font-editorial-condensed text-[24px] font-black text-stone-950 leading-tight uppercase tracking-tight mt-3">
+          <div class="font-editorial-condensed text-[24px] font-black text-stone-950 leading-tight uppercase tracking-tight mt-3" data-field="bottom_punchline">
             {punchline}
           </div>
         </div>
@@ -1292,10 +1292,10 @@ def _render_bold_editorial_framework(slide: Dict[str, Any], brand_cat: str, bran
         cards_html.append(f"""
           <div class="bg-white/90 border border-stone-300 rounded-lg p-2.5 shadow-2xs">
             <div class="flex items-center gap-2 mb-1">
-              <span class="px-1.5 py-0.5 rounded-xs bg-rose-600 text-white font-black text-[8px] tracking-wider uppercase">{num}</span>
-              <span class="text-[11.5px] font-extrabold text-stone-950 leading-tight">{t}</span>
+              <span class="px-1.5 py-0.5 rounded-xs bg-rose-600 text-white font-black text-[8px] tracking-wider uppercase" data-field="pillar_num" data-sub-idx="{idx}">{num}</span>
+              <span class="text-[11.5px] font-extrabold text-stone-950 leading-tight" data-field="pillar_title" data-sub-idx="{idx}">{t}</span>
             </div>
-            <p class="text-[9.5px] text-stone-700 font-medium leading-snug">{d}</p>
+            <p class="text-[9.5px] text-stone-700 font-medium leading-snug" data-field="pillar_desc" data-sub-idx="{idx}">{d}</p>
           </div>
         """)
 
@@ -1306,10 +1306,10 @@ def _render_bold_editorial_framework(slide: Dict[str, Any], brand_cat: str, bran
 
       <div class="flex-1 flex flex-col justify-between py-1">
         <div>
-          <div class="text-[10px] font-black tracking-widest uppercase text-rose-600 mb-1">{kicker}</div>
+          <div class="text-[10px] font-black tracking-widest uppercase text-rose-600 mb-1" data-field="kicker">{kicker}</div>
           <div class="font-editorial-condensed text-[32px] font-black text-stone-950 leading-tight tracking-tight">
-            {title}
-            {f'<span class="editorial-red-box inline-block bg-rose-600 text-white px-2 py-0.5 rounded-xs ml-1">{boxed_kw}</span>' if boxed_kw else ''}
+            <span data-field="headline">{title}</span>
+            {f'<span class="editorial-red-box inline-block bg-rose-600 text-white px-2 py-0.5 rounded-xs ml-1" data-field="boxed_keyword">{boxed_kw}</span>' if boxed_kw else ''}
           </div>
         </div>
 
@@ -1333,11 +1333,11 @@ def _render_bold_editorial_cta(slide: Dict[str, Any], brand_cat: str, brand_seri
     cta_text = _escape(slide.get("call_to_action") or f"Follow {brand_handle or '@neelsikdar.ai'} for weekly high-signal frameworks.")
 
     pts_html = []
-    for p in points:
+    for p_idx, p in enumerate(points):
         pts_html.append(f"""
           <div class="bg-stone-950 text-white rounded-lg p-2.5 flex items-start gap-2 shadow-xs">
             <span class="text-rose-500 font-black text-[12px] shrink-0">&bull;</span>
-            <span class="text-[10px] font-semibold text-stone-100 leading-snug">{_escape(p)}</span>
+            <span class="text-[10px] font-semibold text-stone-100 leading-snug" data-field="summary_point" data-sub-idx="{p_idx}">{_escape(p)}</span>
           </div>
         """)
 
@@ -1349,8 +1349,8 @@ def _render_bold_editorial_cta(slide: Dict[str, Any], brand_cat: str, brand_seri
       <div class="flex-1 flex flex-col justify-between py-1">
         <div>
           <div class="font-editorial-condensed text-[40px] font-black text-stone-950 leading-tight tracking-tight">
-            {h_pre}
-            <span class="editorial-red-box inline-block bg-rose-600 text-white px-2.5 py-0.5 rounded-xs ml-1 shadow-xs">{boxed_kw}</span>
+            <span data-field="headline_pre">{h_pre}</span>
+            <span class="editorial-red-box inline-block bg-rose-600 text-white px-2.5 py-0.5 rounded-xs ml-1 shadow-xs" data-field="boxed_keyword">{boxed_kw}</span>
           </div>
         </div>
 
@@ -1359,7 +1359,7 @@ def _render_bold_editorial_cta(slide: Dict[str, Any], brand_cat: str, brand_seri
         </div>
 
         <div class="bg-stone-200/70 border border-stone-300 rounded-lg p-2.5 text-center my-1">
-          <div class="text-[10.5px] font-extrabold text-stone-900">{cta_text}</div>
+          <div class="text-[10.5px] font-extrabold text-stone-900" data-field="call_to_action">{cta_text}</div>
           <div class="text-[8.5px] font-medium text-stone-600 mt-0.5">Save this post &bull; Repost with your network</div>
         </div>
 
@@ -1463,7 +1463,7 @@ def generate_carousel_html(
         bg_style = f"background-color: {slide_bg};"
 
         slides_rendered.append(f"""
-          <div id="slide-{idx}" class="editorial-slide" style="width: {specs['css_w']}; height: {specs['css_h']}; {pad_style} {bg_style}">
+          <div id="slide-{idx}" class="editorial-slide" data-slide-idx="{idx-1}" style="width: {specs['css_w']}; height: {specs['css_h']}; {pad_style} {bg_style}">
             <button type="button" class="slide-download-btn no-export" onclick="downloadSlide('slide-{idx}', {idx})" title="Download Slide {idx} as high-res PNG">
               <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
               <span>PNG</span>
@@ -1518,6 +1518,14 @@ def generate_carousel_html(
 
     .editorial-slide * {{
       box-sizing: border-box;
+      overflow-wrap: break-word;
+      word-break: break-word;
+    }}
+
+    [contenteditable="true"] {{
+      overflow-wrap: break-word;
+      word-break: break-word;
+      hyphens: auto;
     }}
 
     .font-mono-code {{
@@ -1871,6 +1879,16 @@ def generate_single_slide_html(
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
     }}
+    .editorial-slide * {{
+      box-sizing: border-box;
+      overflow-wrap: break-word;
+      word-break: break-word;
+    }}
+    [contenteditable="true"] {{
+      overflow-wrap: break-word;
+      word-break: break-word;
+      hyphens: auto;
+    }}
     .font-mono-code {{
       font-family: 'JetBrains Mono', monospace;
     }}
@@ -1951,7 +1969,7 @@ def generate_single_slide_html(
   </style>
 </head>
 <body>
-  <div class="editorial-slide export-freeze">
+  <div class="editorial-slide export-freeze" data-slide-idx="{slide_index-1}">
     {content}
   </div>
 </body>
