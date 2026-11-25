@@ -1,12 +1,86 @@
 """HTML generator for Modern Data 101 editorial social media carousels."""
 
 import html
+import re
 from typing import Any, Dict, List, Optional
 
 
 def _escape(val: Any) -> str:
     """Escape HTML characters."""
     return html.escape(str(val or ""))
+
+
+def apply_element_positions_to_slide_html(
+    content_html: str,
+    element_positions: Optional[Dict[str, Any]],
+) -> str:
+    """Inject custom drag-and-drop position coordinates into slide element tags."""
+    if not element_positions or not isinstance(element_positions, dict):
+        return content_html
+
+    result = content_html
+    for field_id, pos in element_positions.items():
+        if not isinstance(pos, dict) or "x" not in pos or "y" not in pos:
+            continue
+        try:
+            x = float(pos["x"])
+            y = float(pos["y"])
+        except (ValueError, TypeError):
+            continue
+
+        matched = False
+        # 1. Check sub-indexed fields: e.g. bullets_0, bullet_0, milestone_0
+        sub_m = re.match(r'^([a-zA-Z0-9_\-]+)[_\-:](\d+)$', str(field_id))
+        if sub_m:
+            base_f = sub_m.group(1)
+            sub_i = sub_m.group(2)
+            pattern_sub = re.compile(rf'(<[a-zA-Z0-9]+[^>]*data-field=["\']{re.escape(base_f)}["\'][^>]*data-sub-idx=["\']{sub_i}["\'][^>]*)>', re.IGNORECASE)
+            m_sub = pattern_sub.search(result)
+            if not m_sub and base_f.endswith("s"):
+                pattern_sub2 = re.compile(rf'(<[a-zA-Z0-9]+[^>]*data-field=["\']{re.escape(base_f[:-1])}["\'][^>]*data-sub-idx=["\']{sub_i}["\'][^>]*)>', re.IGNORECASE)
+                m_sub = pattern_sub2.search(result)
+            if m_sub:
+                tag_open = m_sub.group(1)
+                new_tag = re.sub(r'class=["\']([^"\']*)["\']', rf'class="custom-drag-positioned \1"', tag_open)
+                if 'class=' not in new_tag:
+                    new_tag += ' class="custom-drag-positioned"'
+                new_tag = re.sub(r'style=["\']([^"\']*)["\']', rf'style="position: absolute !important; left: {x:.2f}% !important; top: {y:.2f}% !important; margin: 0 !important; z-index: 25 !important; max-width: 90% !important; \1"', new_tag)
+                if 'style=' not in new_tag:
+                    new_tag += f' style="position: absolute !important; left: {x:.2f}% !important; top: {y:.2f}% !important; margin: 0 !important; z-index: 25 !important; max-width: 90% !important;"'
+                new_tag += f' data-pos-x="{x:.2f}" data-pos-y="{y:.2f}"'
+                result = result[:m_sub.start()] + new_tag + ">" + result[m_sub.end():]
+                matched = True
+
+        if not matched:
+            # 2. Look for exact data-field
+            pattern_df = re.compile(rf'(<[a-zA-Z0-9]+[^>]*data-field=["\']{re.escape(str(field_id))}["\'][^>]*)>', re.IGNORECASE)
+            match = pattern_df.search(result)
+            if match:
+                tag_open = match.group(1)
+                new_tag = re.sub(r'class=["\']([^"\']*)["\']', rf'class="custom-drag-positioned \1"', tag_open)
+                if 'class=' not in new_tag:
+                    new_tag += ' class="custom-drag-positioned"'
+                new_tag = re.sub(r'style=["\']([^"\']*)["\']', rf'style="position: absolute !important; left: {x:.2f}% !important; top: {y:.2f}% !important; margin: 0 !important; z-index: 25 !important; max-width: 90% !important; \1"', new_tag)
+                if 'style=' not in new_tag:
+                    new_tag += f' style="position: absolute !important; left: {x:.2f}% !important; top: {y:.2f}% !important; margin: 0 !important; z-index: 25 !important; max-width: 90% !important;"'
+                new_tag += f' data-pos-x="{x:.2f}" data-pos-y="{y:.2f}"'
+                result = result[:match.start()] + new_tag + ">" + result[match.end():]
+            else:
+                # 3. Look for id="{field_id}"
+                pattern_id = re.compile(rf'(<[a-zA-Z0-9]+[^>]*id=["\']{re.escape(str(field_id))}["\'][^>]*)>', re.IGNORECASE)
+                match_id = pattern_id.search(result)
+                if match_id:
+                    tag_open = match_id.group(1)
+                    new_tag = re.sub(r'class=["\']([^"\']*)["\']', rf'class="custom-drag-positioned \1"', tag_open)
+                    if 'class=' not in new_tag:
+                        new_tag += ' class="custom-drag-positioned"'
+                    new_tag = re.sub(r'style=["\']([^"\']*)["\']', rf'style="position: absolute !important; left: {x:.2f}% !important; top: {y:.2f}% !important; margin: 0 !important; z-index: 25 !important; max-width: 90% !important; \1"', new_tag)
+                    if 'style=' not in new_tag:
+                        new_tag += f' style="position: absolute !important; left: {x:.2f}% !important; top: {y:.2f}% !important; margin: 0 !important; z-index: 25 !important; max-width: 90% !important;"'
+                    new_tag += f' data-pos-x="{x:.2f}" data-pos-y="{y:.2f}"'
+                    result = result[:match_id.start()] + new_tag + ">" + result[match_id.end():]
+
+    return result
 
 
 def get_channel_specs(channel: str) -> Dict[str, Any]:
@@ -1447,6 +1521,9 @@ def generate_carousel_html(
         else:
             content = _render_fallback_card(slide, brand_cat, counter, specs["swipe_cue"])
 
+        # Apply custom drag-and-drop element positions if present
+        content = apply_element_positions_to_slide_html(content, slide.get("element_positions"))
+
         is_compact_layout = archetype in (
             "system_topology", "one_pager_blueprint",
             "dual_paradigm", "one_pager_dual",
@@ -1802,6 +1879,9 @@ def generate_single_slide_html(
         content = _render_metric_grid_cta(slide, brand_cat, brand_handle, counter, specs["cta_action"])
     else:
         content = _render_fallback_card(slide, brand_cat, counter, specs["swipe_cue"])
+
+    # Apply custom drag-and-drop element positions if present
+    content = apply_element_positions_to_slide_html(content, slide.get("element_positions"))
 
     theme = theme or {}
     slide_bg = _escape(theme.get("card_color") or ("#FAF7F2" if archetype in ("editorial_hook", "vertical_journey", "proof_matrix", "playbook_framework", "editorial_cta") else "#FAF8F5"))

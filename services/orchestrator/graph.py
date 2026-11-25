@@ -1,6 +1,7 @@
 """LangGraph workflow for orchestrating content generation jobs."""
 
 import json
+import logging
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, TypedDict
@@ -16,6 +17,8 @@ from shared.queries_jobs import (
     update_job_status,
     update_regeneration_event_notes,
 )
+
+logger = logging.getLogger("orchestrator.graph")
 
 
 class JobGraphState(TypedDict, total=False):

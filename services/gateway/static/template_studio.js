@@ -113,6 +113,7 @@
     const btnEditMode = document.getElementById("btn-studio-edit-mode");
     const btnSaveDraft = document.getElementById("btn-studio-save-draft");
     const btnResetDraft = document.getElementById("btn-studio-reset-draft");
+    const btnResetLayout = document.getElementById("btn-studio-reset-layout");
 
     if (btnEditMode) {
       btnEditMode.addEventListener("click", toggleStudioEditMode);
@@ -122,6 +123,9 @@
     }
     if (btnResetDraft) {
       btnResetDraft.addEventListener("click", resetStudioDraft);
+    }
+    if (btnResetLayout) {
+      btnResetLayout.addEventListener("click", resetSlideLayout);
     }
 
     // Job Selector Dropdown
@@ -576,6 +580,11 @@
       const doc = iframe.contentDocument || iframe.contentWindow?.document;
       if (!doc) return;
 
+      const btnResetLayout = document.getElementById("btn-studio-reset-layout");
+      if (btnResetLayout) {
+        btnResetLayout.style.display = (state.isEditMode && state.currentFormat === "carousel") ? "inline-flex" : "none";
+      }
+
       let styleTag = doc.getElementById("autumn-editable-style");
       if (!styleTag) {
         styleTag = doc.createElement("style");
@@ -595,6 +604,38 @@
             outline: 2px solid #0284c7 !important;
             background: rgba(2, 132, 199, 0.12) !important;
           }
+          .autumn-draggable-item {
+            cursor: grab !important;
+            user-select: none;
+            transition: box-shadow 0.15s ease, outline 0.15s ease;
+          }
+          .autumn-draggable-item.is-dragging {
+            cursor: grabbing !important;
+            opacity: 0.92 !important;
+            box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35) !important;
+            z-index: 9999 !important;
+            outline: 2px solid #38bdf8 !important;
+          }
+          .snap-guide-line {
+            position: absolute;
+            pointer-events: none;
+            z-index: 9998;
+          }
+          .snap-guide-x {
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            border-left: 1.5px dashed #38bdf8;
+          }
+          .snap-guide-y {
+            left: 0;
+            right: 0;
+            height: 1px;
+            border-top: 1.5px dashed #38bdf8;
+          }
+          .custom-drag-positioned {
+            box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
+          }
         `;
         doc.head.appendChild(styleTag);
       }
@@ -606,8 +647,12 @@
         if (state.isEditMode) {
           el.setAttribute("contenteditable", "true");
           el.setAttribute("spellcheck", "false");
+          if (state.currentFormat === "carousel") {
+            el.classList.add("autumn-draggable-item");
+          }
         } else {
           el.removeAttribute("contenteditable");
+          el.classList.remove("autumn-draggable-item", "is-dragging");
         }
       });
 
@@ -621,8 +666,176 @@
           if (btnReset) btnReset.style.display = "inline-flex";
         });
       }
+
+      // Drag and Drop Engine
+      if (!doc._autumnStudioDragBound) {
+        doc._autumnStudioDragBound = true;
+        let dragCandidate = null;
+        let guideX = null;
+        let guideY = null;
+
+        const getSlideContainer = (el) => {
+          return el.closest(".editorial-slide, [id^='slide-'], .slide-card, .deck-slide") || doc.body;
+        };
+
+        const showSnapGuide = (container, type, posPct) => {
+          if (type === "x") {
+            if (!guideX) {
+              guideX = doc.createElement("div");
+              guideX.className = "snap-guide-line snap-guide-x";
+            }
+            if (!container.contains(guideX)) container.appendChild(guideX);
+            guideX.style.left = `${posPct}%`;
+            guideX.style.display = "block";
+          } else {
+            if (!guideY) {
+              guideY = doc.createElement("div");
+              guideY.className = "snap-guide-line snap-guide-y";
+            }
+            if (!container.contains(guideY)) container.appendChild(guideY);
+            guideY.style.top = `${posPct}%`;
+            guideY.style.display = "block";
+          }
+        };
+
+        const hideSnapGuides = () => {
+          if (guideX) guideX.style.display = "none";
+          if (guideY) guideY.style.display = "none";
+        };
+
+        doc.addEventListener("mousedown", (e) => {
+          if (!state.isEditMode || state.currentFormat !== "carousel") return;
+          const target = e.target.closest(".autumn-draggable-item, [data-field], [data-draggable]");
+          if (!target || target.classList.contains("editorial-slide") || target.id?.startsWith("slide-")) return;
+
+          const container = getSlideContainer(target);
+          const rect = target.getBoundingClientRect();
+
+          dragCandidate = {
+            el: target,
+            container: container,
+            startX: e.clientX,
+            startY: e.clientY,
+            offsetX: e.clientX - rect.left,
+            offsetY: e.clientY - rect.top,
+            hasMoved: false,
+          };
+        });
+
+        doc.addEventListener("mousemove", (e) => {
+          if (!dragCandidate || !state.isEditMode) return;
+          const dx = e.clientX - dragCandidate.startX;
+          const dy = e.clientY - dragCandidate.startY;
+
+          if (!dragCandidate.hasMoved) {
+            if (Math.hypot(dx, dy) < 5) return;
+            dragCandidate.hasMoved = true;
+            dragCandidate.el.classList.add("is-dragging");
+            if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur();
+            dragCandidate.el.setAttribute("contenteditable", "false");
+          }
+
+          const container = dragCandidate.container;
+          const cRect = container.getBoundingClientRect();
+
+          let rawX = e.clientX - cRect.left - dragCandidate.offsetX;
+          let rawY = e.clientY - cRect.top - dragCandidate.offsetY;
+
+          let xPct = (rawX / cRect.width) * 100;
+          let yPct = (rawY / cRect.height) * 100;
+
+          // Safe margin constraints (2% to 88%)
+          xPct = Math.max(2, Math.min(88, xPct));
+          yPct = Math.max(2, Math.min(88, yPct));
+
+          hideSnapGuides();
+
+          // Magnetic snapping to horizontal center (50%)
+          if (Math.abs(xPct - 50) < 2.0) {
+            xPct = 50;
+            showSnapGuide(container, "x", 50);
+          }
+          // Magnetic snapping to vertical center (50%)
+          if (Math.abs(yPct - 50) < 2.0) {
+            yPct = 50;
+            showSnapGuide(container, "y", 50);
+          }
+
+          dragCandidate.el.style.position = "absolute";
+          dragCandidate.el.style.left = `${xPct.toFixed(2)}%`;
+          dragCandidate.el.style.top = `${yPct.toFixed(2)}%`;
+          dragCandidate.el.style.margin = "0";
+          dragCandidate.el.style.zIndex = "50";
+          dragCandidate.el.setAttribute("data-pos-x", xPct.toFixed(2));
+          dragCandidate.el.setAttribute("data-pos-y", yPct.toFixed(2));
+          dragCandidate.el.classList.add("custom-drag-positioned");
+        });
+
+        const endDrag = () => {
+          if (dragCandidate) {
+            if (dragCandidate.hasMoved) {
+              dragCandidate.el.classList.remove("is-dragging");
+              const movedEl = dragCandidate.el;
+              setTimeout(() => {
+                if (state.isEditMode) movedEl.setAttribute("contenteditable", "true");
+              }, 50);
+
+              state.hasUnsavedStudioChanges = true;
+              const btnSave = document.getElementById("btn-studio-save-draft");
+              const btnReset = document.getElementById("btn-studio-reset-draft");
+              const btnResetLayout = document.getElementById("btn-studio-reset-layout");
+              if (btnSave) btnSave.style.display = "inline-flex";
+              if (btnReset) btnReset.style.display = "inline-flex";
+              if (btnResetLayout) btnResetLayout.style.display = "inline-flex";
+            }
+            hideSnapGuides();
+            dragCandidate = null;
+          }
+        };
+
+        doc.addEventListener("mouseup", endDrag);
+        doc.addEventListener("mouseleave", endDrag);
+      }
     } catch (e) {
       console.warn("applyStudioEditModeToIframe warning", e);
+    }
+  }
+
+  function resetSlideLayout() {
+    const iframe = document.getElementById("studio-preview-iframe");
+    if (!iframe) return;
+    try {
+      const doc = iframe.contentDocument || iframe.contentWindow?.document;
+      if (!doc) return;
+
+      const activeSlide = doc.querySelector(`.editorial-slide[data-slide-idx="${state.currentSlide - 1}"], #slide-${state.currentSlide}`);
+      const targetContainer = activeSlide || doc;
+
+      const positioned = targetContainer.querySelectorAll(".custom-drag-positioned, [data-pos-x]");
+      if (positioned.length === 0) {
+        alert("No custom element positions to reset on this slide.");
+        return;
+      }
+
+      positioned.forEach((el) => {
+        el.removeAttribute("data-pos-x");
+        el.removeAttribute("data-pos-y");
+        el.style.position = "";
+        el.style.left = "";
+        el.style.top = "";
+        el.style.margin = "";
+        el.style.zIndex = "";
+        el.classList.remove("custom-drag-positioned");
+      });
+
+      state.hasUnsavedStudioChanges = true;
+      const btnSave = document.getElementById("btn-studio-save-draft");
+      if (btnSave) btnSave.style.display = "inline-flex";
+
+      const btnResetLayout = document.getElementById("btn-studio-reset-layout");
+      if (btnResetLayout) btnResetLayout.style.display = "none";
+    } catch (e) {
+      console.error("Reset slide layout error", e);
     }
   }
 
@@ -656,6 +869,18 @@
             customFields[fieldName] = textVal;
           }
         });
+        const elementPositions = {};
+        sCard.querySelectorAll("[data-pos-x], .custom-drag-positioned").forEach((el, pIdx) => {
+          const posX = parseFloat(el.getAttribute("data-pos-x"));
+          const posY = parseFloat(el.getAttribute("data-pos-y"));
+          if (!isNaN(posX) && !isNaN(posY)) {
+            const fieldId = el.getAttribute("data-field") || el.getAttribute("data-field-id") || el.id || `elem_${pIdx}`;
+            const subIdx = el.getAttribute("data-sub-idx");
+            const key = (subIdx !== null && subIdx !== undefined) ? `${fieldId}_${subIdx}` : fieldId;
+            elementPositions[key] = { x: posX, y: posY };
+          }
+        });
+
         slides.push({
           n: sIdx + 1,
           title: headline || `Slide ${sIdx + 1}`,
@@ -663,6 +888,7 @@
           kicker: kicker || undefined,
           bullets: bullets.slice(0, 12),
           custom_fields: customFields,
+          element_positions: Object.keys(elementPositions).length > 0 ? elementPositions : undefined,
         });
       });
 

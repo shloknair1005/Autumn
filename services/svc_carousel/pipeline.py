@@ -290,6 +290,30 @@ def extract_slide_fields_from_html(html_str: str) -> Dict[int, Dict[str, Any]]:
             else:
                 fields[field_name] = clean_text
 
+        # Extract element positions if any element has data-pos-x and data-pos-y
+        element_positions = {}
+        for tag_match in re.finditer(r'<([a-zA-Z0-9]+)[^>]*data-pos-x=["\']([^"\']+)["\'][^>]*data-pos-y=["\']([^"\']+)["\']([^>]*)>', chunk):
+            try:
+                pos_x = float(tag_match.group(2))
+                pos_y = float(tag_match.group(3))
+            except (ValueError, TypeError):
+                continue
+            full_tag = tag_match.group(0)
+            f_match = re.search(r'data-field=["\']([^"\']+)["\']', full_tag)
+            s_match = re.search(r'data-sub-idx=["\'](\d+)["\']', full_tag)
+            id_match = re.search(r'id=["\']([^"\']+)["\']', full_tag)
+            if f_match and s_match:
+                field_id = f"{f_match.group(1)}_{s_match.group(1)}"
+            elif f_match:
+                field_id = f_match.group(1)
+            elif id_match:
+                field_id = id_match.group(1)
+            else:
+                field_id = f"elem_{len(element_positions)}"
+            element_positions[field_id] = {"x": pos_x, "y": pos_y}
+        if element_positions:
+            fields["element_positions"] = element_positions
+
         if fields:
             slide_map[slide_idx] = fields
 
@@ -526,6 +550,16 @@ def update_carousel_content(job_id: str, payload: Dict[str, Any]) -> Dict[str, A
                 if cf.get("right_paradigm_tag"): rp["tag"] = _val(cf["right_paradigm_tag"])
                 if cf.get("right_paradigm_center"): rp["center_label"] = _val(cf["right_paradigm_center"])
                 s_dict["right_paradigm"] = rp
+
+            # Element Positions (Canvas Drag-and-Drop)
+            if "element_positions" in s:
+                s_dict["element_positions"] = s["element_positions"]
+            elif "element_positions" in cf:
+                s_dict["element_positions"] = cf["element_positions"]
+            elif idx in html_slide_fields and "element_positions" in html_slide_fields[idx]:
+                s_dict["element_positions"] = html_slide_fields[idx]["element_positions"]
+            elif "element_positions" in base_s:
+                s_dict["element_positions"] = base_s["element_positions"]
 
             merged_slides.append(s_dict)
         deck["slides"] = merged_slides
