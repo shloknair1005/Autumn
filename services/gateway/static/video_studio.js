@@ -879,7 +879,12 @@
     grid.innerHTML = '<div style="color:#94a3b8;font-size:0.85rem;padding:24px;text-align:center;grid-column:1/-1;">Loading diagram assets...</div>';
 
     try {
-      const res = await fetch(`/api/jobs/${state.jobId}/video/available-assets`).then((r) => r.json());
+      const resp = await fetch(`/api/jobs/${state.jobId}/video/available-assets`);
+      if (!resp.ok) {
+        const errText = await resp.text();
+        throw new Error(`Server returned ${resp.status}: ${errText.slice(0, 80)}`);
+      }
+      const res = await resp.json();
       const assets = res.assets || [];
 
       if (assets.length === 0) {

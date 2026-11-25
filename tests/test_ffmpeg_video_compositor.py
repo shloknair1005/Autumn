@@ -110,3 +110,38 @@ def test_video_export_api_endpoints(client):
     assert dl_res.status_code == 200
     assert dl_res.headers["content-type"] == "video/mp4"
     assert len(dl_res.content) > 100000
+
+
+def test_get_available_diagram_assets_api(client: TestClient, tmp_path):
+    """Verify GET /api/jobs/{job_id}/video/available-assets handles both real infographics and preset fallbacks without error."""
+    # 1. Job with no directory
+    res1 = client.get("/api/jobs/nonexistent-job-xyz/video/available-assets")
+    assert res1.status_code == 200
+    data1 = res1.json()
+    assert data1["job_id"] == "nonexistent-job-xyz"
+    assert len(data1["assets"]) >= 5
+
+    # 2. Job with infographic png in its job dir
+    test_job = create_job(source_kind="text", source_value="Infographic Overlay Test", options={})
+    job_id = test_job["id"]
+    job_dir = Path("data/jobs") / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    fake_png = job_dir / "infographic_01.png"
+    fake_png.write_bytes(b"\x89PNG\r\n\x1a\nfake")
+
+    try:
+        res2 = client.get(f"/api/jobs/{job_id}/video/available-assets")
+        assert res2.status_code == 200
+        data2 = res2.json()
+        assert data2["job_id"] == job_id
+        # Found the real infographic
+        infog_assets = [a for a in data2["assets"] if a["source"] == "infographics"]
+        assert len(infog_assets) == 1
+        assert infog_assets[0]["title"] == "Infographic Diagram #1"
+        assert "preview_url" in infog_assets[0]
+    finally:
+        if fake_png.exists():
+            fake_png.unlink()
+        if job_dir.exists():
+            job_dir.rmdir()
+

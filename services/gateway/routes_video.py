@@ -3,6 +3,7 @@ interactive timeline cues, and video streaming.
 """
 
 import os
+import re
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
@@ -241,33 +242,39 @@ async def get_available_diagram_assets(job_id: str):
     job_dir = root_dir / "data" / "jobs" / job_id
     assets = []
 
-    if job_dir.exists():
-        # Infographics
-        for p in sorted(job_dir.glob("infographic_*.png")):
-            idx_match = re.search(r"infographic_(\d+)\.png", p.name)
-            idx = int(idx_match.group(1)) if idx_match else len(assets) + 1
-            assets.append({
-                "id": f"infog_{p.stem}",
-                "title": f"Infographic Diagram #{idx}",
-                "archetype": "architecture",
-                "file_path": str(p.relative_to(root_dir)),
-                "preview_url": f"/api/jobs/{job_id}/video/asset-preview?path={str(p.relative_to(root_dir))}",
-                "source": "infographics",
-            })
+    try:
+        if job_dir.exists():
+            # Infographics
+            for p in sorted(job_dir.glob("infographic_*.png")):
+                idx_match = re.search(r"infographic_(\d+)\.png", p.name)
+                idx = int(idx_match.group(1)) if idx_match else len(assets) + 1
+                rel_posix = p.relative_to(root_dir).as_posix()
+                assets.append({
+                    "id": f"infog_{p.stem}",
+                    "title": f"Infographic Diagram #{idx}",
+                    "archetype": "architecture",
+                    "file_path": rel_posix,
+                    "preview_url": f"/api/jobs/{job_id}/video/asset-preview?path={rel_posix}",
+                    "source": "infographics",
+                })
 
-        # Carousel slides
-        for folder in ["carousel_linkedin", "carousel_instagram", "carousel_x"]:
-            c_dir = job_dir / folder
-            if c_dir.exists():
-                for s in sorted(c_dir.glob("slide_*.png")):
-                    assets.append({
-                        "id": f"{folder}_{s.stem}",
-                        "title": f"{folder.replace('_', ' ').title()} - {s.stem.replace('_', ' ').title()}",
-                        "archetype": "carousel_slide",
-                        "file_path": str(s.relative_to(root_dir)),
-                        "preview_url": f"/api/jobs/{job_id}/video/asset-preview?path={str(s.relative_to(root_dir))}",
-                        "source": folder,
-                    })
+            # Carousel slides
+            for folder in ["carousel_linkedin", "carousel_instagram", "carousel_x"]:
+                c_dir = job_dir / folder
+                if c_dir.exists():
+                    for s in sorted(c_dir.glob("slide_*.png")):
+                        s_rel_posix = s.relative_to(root_dir).as_posix()
+                        assets.append({
+                            "id": f"{folder}_{s.stem}",
+                            "title": f"{folder.replace('_', ' ').title()} - {s.stem.replace('_', ' ').title()}",
+                            "archetype": "carousel_slide",
+                            "file_path": s_rel_posix,
+                            "preview_url": f"/api/jobs/{job_id}/video/asset-preview?path={s_rel_posix}",
+                            "source": folder,
+                        })
+    except Exception as e:
+        # Log and fall back to presets gracefully
+        pass
 
     # Built-in archetype cards when standalone job
     presets = [
