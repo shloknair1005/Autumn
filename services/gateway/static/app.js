@@ -3017,6 +3017,28 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
+    // Export Presentation Hub & View Content globally
+    window.viewJobContent = viewJobContent;
+    window.openPresentationHub = async function(jobId) {
+        const targetJobId = jobId || window._currentViewingJobId || window._currentActiveJobId;
+        if (!targetJobId) return;
+
+        if (navHistory) setActiveNav(navHistory);
+        if (newJobSection) newJobSection.style.display = "block";
+        if (historySection) historySection.style.display = "block";
+        if (templateStudioSection) templateStudioSection.style.display = "none";
+        if (videoStudioSection) videoStudioSection.style.display = "none";
+        if (studioSection) studioSection.style.display = "none";
+        if (scheduleSection) scheduleSection.style.display = "none";
+        if (settingsSection) settingsSection.style.display = "none";
+        if (resultSection) resultSection.classList.remove("hidden");
+
+        await viewJobContent(targetJobId);
+        if (resultSection) {
+            resultSection.scrollIntoView({ behavior: "smooth" });
+        }
+    };
+
     async function initApp() {
         await loadTemplates();
         await loadPresets();

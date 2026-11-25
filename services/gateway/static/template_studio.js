@@ -1054,25 +1054,42 @@
   }
 
   async function finalizeSelection() {
-    if (!state.jobId) return;
+    if (!state.jobId) {
+      alert("Please select an active job first before finalizing.");
+      return;
+    }
     const meta = (TEMPLATE_METADATA[state.currentFormat] || {})[state.currentTemplateId] || { name: state.currentTemplateId };
+
+    // Auto-save any in-studio changes / element positions before promoting to final assets
+    if (state.hasUnsavedStudioChanges) {
+      saveStudioDraft();
+    }
+
     const draftKey = `${state.currentFormat}:${state.currentTemplateId}`;
     const customDraft = state.customDraftsMap.get(draftKey);
     const hasCustomEdits = !!customDraft;
 
-    const message = hasCustomEdits
-      ? `Finalize and render high-resolution assets using "${meta.name}"?\n\n✨ Your custom in-studio edits will be promoted directly into the final assets.\n\nThis will render 1080x1350 PNG slides, an animated 6-second MP4 reel, and standalone publication files.`
-      : `Finalize and render high-resolution assets using "${meta.name}"?\n\nThis will run a targeted AI narrative expansion specifically for this template, then render 1080x1350 PNG slides, an animated 6-second MP4 reel, and standalone publication files.`;
-
-    const confirmed = confirm(message);
-    if (!confirmed) return;
-
-    const btnFinalize = document.getElementById("btn-finalize-template");
+    const btnFinalize = document.getElementById("btn-studio-finalize");
     const origHtml = btnFinalize ? btnFinalize.innerHTML : "";
     if (btnFinalize) {
       btnFinalize.disabled = true;
-      btnFinalize.innerHTML = `<span class="spinner" style="display:inline-block; width:14px; height:14px; border:2px solid #fff; border-top-color:transparent; border-radius:50%; animation:spin 1s linear infinite; vertical-align:middle; margin-right:8px;"></span> Refining narrative copy with AI & rendering high-res assets...`;
+      btnFinalize.innerHTML = `<span class="spinner" style="display:inline-block; width:13px; height:13px; border:2px solid #fff; border-top-color:transparent; border-radius:50%; animation:spin 1s linear infinite; vertical-align:middle; margin-right:6px;"></span> Rendering 1080x1350 PNGs & Bundle...`;
+      btnFinalize.style.opacity = "0.85";
     }
+
+    // Top status indicator in studio stage
+    let statusBanner = document.getElementById("studio-finalizing-banner");
+    if (!statusBanner) {
+      statusBanner = document.createElement("div");
+      statusBanner.id = "studio-finalizing-banner";
+      statusBanner.style.cssText = "background: rgba(14, 165, 233, 0.15); border: 1px solid #0284c7; color: #38bdf8; font-size: 0.85rem; font-weight: 600; padding: 10px 16px; border-radius: 6px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between;";
+      const stageHeader = document.querySelector(".studio-stage-header");
+      if (stageHeader && stageHeader.parentNode) {
+        stageHeader.parentNode.insertBefore(statusBanner, stageHeader.nextSibling);
+      }
+    }
+    statusBanner.style.display = "flex";
+    statusBanner.innerHTML = `<span>⏳ Rendering master deliverables for <strong>${meta.name}</strong>... Generating full-bleed 1080x1350 PNG slides, video loop, and master ZIP bundle.</span>`;
 
     try {
       const res = await fetch(`/api/jobs/${state.jobId}/finalize`, {
@@ -1088,22 +1105,48 @@
 
       if (res.ok) {
         const data = await res.json();
-        alert(`Master high-res asset finalization complete!\n\nAll deliverables (PNG slides, video loop, markdown) are packaged into a 1-click ZIP bundle.\nDirecting to the Presentation Hub...`);
-        if (window.openPresentationHub) {
-          window.openPresentationHub(state.jobId);
-        } else {
-          window.location.hash = "#history";
+        statusBanner.style.background = "rgba(16, 185, 129, 0.15)";
+        statusBanner.style.borderColor = "#10b981";
+        statusBanner.style.color = "#34d399";
+        statusBanner.innerHTML = `
+          <span>🎉 <strong>Master Finalization Complete!</strong> High-res PNG slides and ZIP bundle generated. Directing to Presentation Hub...</span>
+          <a href="/api/jobs/${state.jobId}/bundle" download="autumn_asset_bundle_${state.jobId.slice(0, 8)}.zip" style="background: #047857; color: #fff; padding: 4px 10px; border-radius: 4px; text-decoration: none; font-size: 0.75rem; margin-left: 12px; font-weight: 700;">📦 Download ZIP</a>
+        `;
+
+        if (btnFinalize) {
+          btnFinalize.innerHTML = "✓ Master Assets Rendered";
+          btnFinalize.style.background = "#047857";
         }
+
+        // Direct to presentation hub seamlessly
+        setTimeout(async () => {
+          if (window.openPresentationHub) {
+            await window.openPresentationHub(state.jobId);
+          } else if (window.viewJobContent) {
+            await window.viewJobContent(state.jobId);
+          }
+        }, 700);
       } else {
-        const err = await res.json();
-        alert(`Finalization failed: ${err.detail || "Unknown error"}`);
+        const err = await res.json().catch(() => ({}));
+        statusBanner.style.background = "rgba(239, 68, 68, 0.15)";
+        statusBanner.style.borderColor = "#ef4444";
+        statusBanner.style.color = "#f87171";
+        statusBanner.innerHTML = `<span>❌ Finalization failed: ${err.detail || "Server error while rendering assets"}</span>`;
+        if (btnFinalize) {
+          btnFinalize.disabled = false;
+          btnFinalize.innerHTML = origHtml;
+          btnFinalize.style.opacity = "1";
+        }
       }
     } catch (err) {
-      alert(`Network error: ${err.message}`);
-    } finally {
+      statusBanner.style.background = "rgba(239, 68, 68, 0.15)";
+      statusBanner.style.borderColor = "#ef4444";
+      statusBanner.style.color = "#f87171";
+      statusBanner.innerHTML = `<span>❌ Network error: ${err.message}</span>`;
       if (btnFinalize) {
         btnFinalize.disabled = false;
         btnFinalize.innerHTML = origHtml;
+        btnFinalize.style.opacity = "1";
       }
     }
   }
