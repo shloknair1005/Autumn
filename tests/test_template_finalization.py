@@ -119,3 +119,64 @@ def test_blog_finalization_flow(client: TestClient):
     bundle_resp = client.get(f"/api/jobs/{job_id}/bundle")
     assert bundle_resp.status_code == 200
     assert bundle_resp.headers["content-type"] == "application/zip"
+
+
+def test_blog_finalization_with_custom_code_snippet_draft(client: TestClient):
+    """Verify that custom code snippet edits from Template Studio are preserved in final blog deliverables."""
+    job = create_job(
+        source_kind="text",
+        source_value="Kafka Streaming Architecture",
+        options={"topic": "Kafka"},
+    )
+    job_id = job["id"]
+
+    custom_code = "def process_events(stream):\n    for event in stream:\n        yield transform(event)"
+    custom_draft = {
+        "preview_html": f"<article><h1>Kafka Essay</h1><pre><code class='language-python'>{custom_code}</code></pre></article>",
+        "draft_data": {
+            "title": "Kafka Real-Time Streaming Architecture",
+            "subtitle": "Processing high-throughput events",
+            "sections": [
+                {
+                    "heading": "Stream Processing Core",
+                    "content": "Low latency stream transformation loop.",
+                    "code_snippet": {
+                        "code": custom_code,
+                        "language": "python",
+                        "filename": "stream_processor.py",
+                    },
+                }
+            ],
+        },
+    }
+
+    # Finalize with custom edited draft payload
+    resp = client.post(
+        f"/api/jobs/{job_id}/finalize",
+        json={
+            "format": "blog",
+            "template_id": "classic",
+            "custom_draft": custom_draft,
+        },
+    )
+    assert resp.status_code == 200
+
+    # Verify draft data persisted the edited code
+    draft = get_template_draft(job_id, "blog", "classic")
+    assert draft["is_selected"] is True
+    assert draft["draft_data"]["sections"][0]["code_snippet"]["code"] == custom_code
+
+    # Verify files created in job directory contain the custom code
+    from shared.config import DATA_DIR
+    job_dir = DATA_DIR / "jobs" / job_id
+    md_file = job_dir / "blog.md"
+    assert md_file.exists()
+    md_content = md_file.read_text(encoding="utf-8")
+    assert "def process_events(stream):" in md_content
+    assert "stream_processor.py" in md_content
+
+    html_file = job_dir / "blog.html"
+    assert html_file.exists()
+    html_content = html_file.read_text(encoding="utf-8")
+    assert "process_events" in html_content
+

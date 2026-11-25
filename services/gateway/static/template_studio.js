@@ -646,18 +646,47 @@
           .custom-drag-positioned {
             box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
           }
+          .code-card pre code[contenteditable="true"],
+          pre code[contenteditable="true"],
+          code[contenteditable="true"] {
+            outline: 1.5px dashed rgba(56, 189, 248, 0.6) !important;
+            outline-offset: 3px !important;
+            cursor: text !important;
+            white-space: pre !important;
+            font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace !important;
+            tab-size: 2 !important;
+            display: block !important;
+            min-height: 2em;
+            user-select: text !important;
+            -webkit-user-select: text !important;
+            border-radius: 4px;
+          }
+          .code-card pre code[contenteditable="true"]:hover,
+          pre code[contenteditable="true"]:hover,
+          code[contenteditable="true"]:hover {
+            outline: 1.5px dashed #38bdf8 !important;
+            background-color: rgba(56, 189, 248, 0.05) !important;
+          }
+          .code-card pre code[contenteditable="true"]:focus,
+          pre code[contenteditable="true"]:focus,
+          code[contenteditable="true"]:focus {
+            outline: 2px solid #38bdf8 !important;
+            background-color: rgba(56, 189, 248, 0.08) !important;
+          }
         `;
         doc.head.appendChild(styleTag);
       }
 
-      const selector = "h1, h2, h3, h4, p, li, span.font-bold, .text-center div, .slide-headline, .slide-kicker, .slide-subtitle, .highlight, .highlight-box, .stat-number, .stat-label, .stat-delta, .quote-body, .quote-author, .quote-cite, .milestone-title, .milestone-desc, .journey-step, .kicker-badge, .badge, .node-label, .node-title, .node-sub, .node-desc, .comp-title, .comp-desc, .layer-title, .pillar-title, .rule-title, .rule-desc, .anti-pattern-item, .matrix-cell-title, .matrix-cell-desc, .takeaway-text, .step-badge, .step-title, .step-desc, .metric-pill, .summary-quote, .editorial-red-box, .font-editorial-condensed, [data-field], [data-draggable]";
+      const selector = "h1, h2, h3, h4, p, li, span.font-bold, .text-center div, .slide-headline, .slide-kicker, .slide-subtitle, .highlight, .highlight-box, .stat-number, .stat-label, .stat-delta, .quote-body, .quote-author, .quote-cite, .milestone-title, .milestone-desc, .journey-step, .kicker-badge, .badge, .node-label, .node-title, .node-sub, .node-desc, .comp-title, .comp-desc, .layer-title, .pillar-title, .rule-title, .rule-desc, .anti-pattern-item, .matrix-cell-title, .matrix-cell-desc, .takeaway-text, .step-badge, .step-title, .step-desc, .metric-pill, .summary-quote, .editorial-red-box, .font-editorial-condensed, [data-field], [data-draggable], pre code, code[data-field], [data-field='code_snippet'], .code-card pre code";
 
       doc.querySelectorAll(selector).forEach((el) => {
+        if (el.tagName === "PRE" && el.querySelector("code")) return;
         if (el.classList.contains("editorial-slide") || el.classList.contains("slide-card") || el.id?.startsWith("slide-")) return;
+        if (el.classList.contains("code-card") || el.classList.contains("code-bar") || el.classList.contains("table-wrap")) return;
         if (state.isEditMode) {
           el.setAttribute("contenteditable", "true");
           el.setAttribute("spellcheck", "false");
-          if (state.currentFormat === "carousel") {
+          if (state.currentFormat === "carousel" && el.tagName !== "CODE" && !el.closest(".code-card")) {
             el.classList.add("autumn-draggable-item");
           }
         } else {
@@ -665,6 +694,38 @@
           el.classList.remove("autumn-draggable-item", "is-dragging");
         }
       });
+
+      if (!doc._autumnStudioCodeTabBound) {
+        doc._autumnStudioCodeTabBound = true;
+        doc.addEventListener("keydown", (e) => {
+          if (e.key === "Tab") {
+            const codeEl = e.target.closest("code[contenteditable='true'], pre[contenteditable='true']");
+            if (codeEl) {
+              e.preventDefault();
+              if (doc.queryCommandSupported && doc.queryCommandSupported("insertText")) {
+                doc.execCommand("insertText", false, "  ");
+              } else {
+                const sel = doc.getSelection();
+                if (sel && sel.rangeCount > 0) {
+                  const range = sel.getRangeAt(0);
+                  range.deleteContents();
+                  const textNode = doc.createTextNode("  ");
+                  range.insertNode(textNode);
+                  range.setStartAfter(textNode);
+                  range.setEndAfter(textNode);
+                  sel.removeAllRanges();
+                  sel.addRange(range);
+                }
+              }
+              state.hasUnsavedStudioChanges = true;
+              const btnSave = document.getElementById("btn-studio-save-draft");
+              const btnReset = document.getElementById("btn-studio-reset-draft");
+              if (btnSave) btnSave.style.display = "inline-flex";
+              if (btnReset) btnReset.style.display = "inline-flex";
+            }
+          }
+        });
+      }
 
       if (!doc._autumnStudioInputBound) {
         doc._autumnStudioInputBound = true;
@@ -916,55 +977,112 @@
       if (!doc) return;
 
       const draftKey = `${state.currentFormat}:${state.currentTemplateId}`;
-      const cleanHtml = "<!DOCTYPE html>\n" + doc.documentElement.outerHTML;
+      const cloneDoc = doc.documentElement.cloneNode(true);
+      cloneDoc.querySelectorAll("[contenteditable]").forEach((el) => el.removeAttribute("contenteditable"));
+      cloneDoc.querySelectorAll(".autumn-draggable-item, .is-dragging").forEach((el) => el.classList.remove("autumn-draggable-item", "is-dragging"));
+      cloneDoc.querySelectorAll("#autumn-editable-style, .snap-guide-line").forEach((el) => el.remove());
+      const cleanHtml = "<!DOCTYPE html>\n" + cloneDoc.outerHTML;
 
-      // Extract custom slide fields
-      const slideCards = doc.querySelectorAll(".editorial-slide, [id^='slide-'], .slide-card, .deck-slide, section");
-      const slides = [];
-      slideCards.forEach((sCard, sIdx) => {
-        const headline = (sCard.querySelector("[data-field='headline'], [data-field='title'], h2, h3, .font-extrabold, .font-bold")?.innerText || "").trim();
-        const kicker = (sCard.querySelector("[data-field='kicker']")?.innerText || "").trim();
-        const bullets = Array.from(sCard.querySelectorAll("li, p, .text-stone-800, .text-xs, span")).map((el) => el.innerText.trim()).filter(Boolean);
-        const customFields = {};
-        sCard.querySelectorAll("[data-field]").forEach((el) => {
-          const fieldName = el.getAttribute("data-field");
-          const subIdx = el.getAttribute("data-sub-idx");
-          const textVal = el.innerText.trim();
-          if (subIdx !== null && subIdx !== undefined) {
-            if (!customFields[fieldName]) customFields[fieldName] = [];
-            const idxNum = parseInt(subIdx, 10);
-            customFields[fieldName][idxNum] = textVal;
-          } else {
-            customFields[fieldName] = textVal;
-          }
-        });
-        const elementPositions = {};
-        sCard.querySelectorAll("[data-pos-x], .custom-drag-positioned").forEach((el, pIdx) => {
-          const posX = parseFloat(el.getAttribute("data-pos-x"));
-          const posY = parseFloat(el.getAttribute("data-pos-y"));
-          if (!isNaN(posX) && !isNaN(posY)) {
-            const fieldId = el.getAttribute("data-field") || el.getAttribute("data-field-id") || el.id || `elem_${pIdx}`;
+      let draftData = null;
+
+      if (state.currentFormat === "blog") {
+        const baseDraft = state.draftsMap.get(draftKey);
+        const originalData = (baseDraft && baseDraft.draft_data) ? JSON.parse(JSON.stringify(baseDraft.draft_data)) : {};
+
+        const titleEl = doc.querySelector("[data-field='title'], .article-title, h1");
+        if (titleEl) originalData.title = titleEl.innerText.trim();
+
+        const subtitleEl = doc.querySelector("[data-field='subtitle'], .article-subtitle");
+        if (subtitleEl) originalData.subtitle = subtitleEl.innerText.trim();
+
+        const tldrEl = doc.querySelector("[data-field='tldr'], .tldr-body");
+        if (tldrEl) originalData.tldr = tldrEl.innerText.trim();
+
+        const sectionNodes = doc.querySelectorAll(".article-section, section.article-section");
+        if (sectionNodes.length > 0) {
+          if (!Array.isArray(originalData.sections)) originalData.sections = [];
+
+          sectionNodes.forEach((sec, idx) => {
+            const secIdxAttr = sec.getAttribute("data-section-idx");
+            const targetIdx = (secIdxAttr !== null && !isNaN(parseInt(secIdxAttr, 10))) ? parseInt(secIdxAttr, 10) : idx;
+
+            if (!originalData.sections[targetIdx]) {
+              originalData.sections[targetIdx] = {};
+            }
+            const secData = originalData.sections[targetIdx];
+
+            const headingEl = sec.querySelector("[data-field='section_title'], .section-title, h2, h3");
+            if (headingEl) secData.heading = headingEl.innerText.trim();
+
+            const kickerEl = sec.querySelector(".section-kicker");
+            if (kickerEl) secData.kicker = kickerEl.innerText.trim();
+
+            const contentEl = sec.querySelector("[data-field='section_content'], .section-body");
+            if (contentEl) secData.content = contentEl.innerText.trim();
+
+            const codeEl = sec.querySelector("[data-field='code_snippet'], .code-card pre code, pre code");
+            if (codeEl) {
+              if (!secData.code_snippet) secData.code_snippet = {};
+              secData.code_snippet.code = codeEl.innerText;
+              const fileEl = sec.querySelector("[data-field='code_file'], .code-file");
+              if (fileEl) secData.code_snippet.filename = fileEl.innerText.trim();
+              const langEl = sec.querySelector("[data-field='code_lang'], .code-lang");
+              if (langEl) secData.code_snippet.language = langEl.innerText.trim().toLowerCase();
+            }
+          });
+        }
+        draftData = originalData;
+      } else {
+        // Extract custom slide fields
+        const slideCards = doc.querySelectorAll(".editorial-slide, [id^='slide-'], .slide-card, .deck-slide, section");
+        const slides = [];
+        slideCards.forEach((sCard, sIdx) => {
+          const headline = (sCard.querySelector("[data-field='headline'], [data-field='title'], h2, h3, .font-extrabold, .font-bold")?.innerText || "").trim();
+          const kicker = (sCard.querySelector("[data-field='kicker']")?.innerText || "").trim();
+          const bullets = Array.from(sCard.querySelectorAll("li, p, .text-stone-800, .text-xs, span")).map((el) => el.innerText.trim()).filter(Boolean);
+          const customFields = {};
+          sCard.querySelectorAll("[data-field]").forEach((el) => {
+            const fieldName = el.getAttribute("data-field");
             const subIdx = el.getAttribute("data-sub-idx");
-            const key = (subIdx !== null && subIdx !== undefined) ? `${fieldId}_${subIdx}` : fieldId;
-            elementPositions[key] = { x: posX, y: posY };
-          }
+            const textVal = el.innerText.trim();
+            if (subIdx !== null && subIdx !== undefined) {
+              if (!customFields[fieldName]) customFields[fieldName] = [];
+              const idxNum = parseInt(subIdx, 10);
+              customFields[fieldName][idxNum] = textVal;
+            } else {
+              customFields[fieldName] = textVal;
+            }
+          });
+          const elementPositions = {};
+          sCard.querySelectorAll("[data-pos-x], .custom-drag-positioned").forEach((el, pIdx) => {
+            const posX = parseFloat(el.getAttribute("data-pos-x"));
+            const posY = parseFloat(el.getAttribute("data-pos-y"));
+            if (!isNaN(posX) && !isNaN(posY)) {
+              const fieldId = el.getAttribute("data-field") || el.getAttribute("data-field-id") || el.id || `elem_${pIdx}`;
+              const subIdx = el.getAttribute("data-sub-idx");
+              const key = (subIdx !== null && subIdx !== undefined) ? `${fieldId}_${subIdx}` : fieldId;
+              elementPositions[key] = { x: posX, y: posY };
+            }
+          });
+
+          slides.push({
+            n: sIdx + 1,
+            title: headline || `Slide ${sIdx + 1}`,
+            headline: headline || `Slide ${sIdx + 1}`,
+            kicker: kicker || undefined,
+            bullets: bullets.slice(0, 12),
+            custom_fields: customFields,
+            element_positions: Object.keys(elementPositions).length > 0 ? elementPositions : undefined,
+          });
         });
 
-        slides.push({
-          n: sIdx + 1,
-          title: headline || `Slide ${sIdx + 1}`,
-          headline: headline || `Slide ${sIdx + 1}`,
-          kicker: kicker || undefined,
-          bullets: bullets.slice(0, 12),
-          custom_fields: customFields,
-          element_positions: Object.keys(elementPositions).length > 0 ? elementPositions : undefined,
-        });
-      });
+        const title = (doc.querySelector("h1, h2")?.innerText || `${state.currentTemplateId} Custom Draft`).trim();
+        draftData = { title, slides };
+      }
 
-      const title = (doc.querySelector("h1, h2")?.innerText || `${state.currentTemplateId} Custom Draft`).trim();
       const customDraft = {
         preview_html: cleanHtml,
-        draft_data: { title, slides },
+        draft_data: draftData,
       };
 
       state.customDraftsMap.set(draftKey, customDraft);

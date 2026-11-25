@@ -140,7 +140,7 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
     pub_date = datetime.now(timezone.utc).strftime("%b %d, %Y")
 
     # Header components
-    subtitle_html = f'<p class="article-subtitle">{html.escape(subtitle)}</p>' if subtitle else ""
+    subtitle_html = f'<p class="article-subtitle" data-field="subtitle">{html.escape(subtitle)}</p>' if subtitle else ""
     tldr_html = ""
     if tldr:
         tldr_html = f"""
@@ -149,7 +149,7 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
             <span class="tldr-icon">💡</span>
             <span class="tldr-title">Executive Architectural Summary</span>
           </div>
-          <p class="tldr-body">{format_inline_markdown(tldr)}</p>
+          <p class="tldr-body" data-field="tldr">{format_inline_markdown(tldr)}</p>
         </div>
         """
 
@@ -228,17 +228,17 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
             <div class="code-card">
               <div class="code-bar">
                 <div class="code-bar-left">
-                  <span class="code-file">{html.escape(fname or 'snippet')}</span>
+                  <span class="code-file" data-field="code_file" data-section-idx="{idx}">{html.escape(fname or 'snippet')}</span>
                   {lines_badge}
                   {meta_tag}
                 </div>
                 <div class="code-bar-right">
-                  <span class="code-lang">{html.escape(lang.upper())}</span>
+                  <span class="code-lang" data-field="code_lang" data-section-idx="{idx}">{html.escape(lang.upper())}</span>
                   {gh_btn}
                   <button type="button" class="btn-copy-code" onclick="navigator.clipboard.writeText(this.closest('.code-card').querySelector('code').innerText);this.textContent='Copied!';setTimeout(()=>this.textContent='Copy',2000)">Copy</button>
                 </div>
               </div>
-              <pre><code class="language-{html.escape(lang)}">{html.escape(code_text)}</code></pre>
+              <pre><code class="language-{html.escape(lang)}" data-field="code_snippet" data-section-idx="{idx}">{html.escape(code_text)}</code></pre>
             </div>
             """
 
@@ -276,10 +276,10 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
                 figure_counter += 1
 
         sec_html = f"""
-        <section class="article-section">
+        <section class="article-section" data-section-idx="{idx}">
           {kicker_html}
-          <h2 class="section-title">{h}</h2>
-          <div class="section-body">{content_html}</div>
+          <h2 class="section-title" data-field="section_title" data-section-idx="{idx}">{h}</h2>
+          <div class="section-body" data-field="section_content" data-section-idx="{idx}">{content_html}</div>
           {list_html}
           {callout_html}
           {code_html}
@@ -819,7 +819,7 @@ def render_editorial_html(draft: Dict[str, Any], brand: Dict[str, str]) -> str:
 <body>
   <article class="article-wrap">
     <div class="pub-badge"><span class="pub-dot"></span>{html.escape(brand_name.upper())} // ARCHITECTURAL ESSAY</div>
-    <h1 class="article-title">{html.escape(title)}</h1>
+    <h1 class="article-title" data-field="title">{html.escape(title)}</h1>
     {subtitle_html}
     <div class="byline-bar">
       <div class="byline-left">
