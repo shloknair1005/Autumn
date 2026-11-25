@@ -1178,15 +1178,15 @@ def _render_bold_editorial_hook(slide: Dict[str, Any], brand_cat: str, brand_ser
           <div class="font-editorial-condensed text-[48px] font-black text-stone-950 leading-[0.88] tracking-tight" data-field="headline_pre">{pre_h}</div>
           <div class="font-editorial-condensed text-[48px] font-black text-rose-600 leading-[0.88] tracking-tight" data-field="headline_accent">{accent_h}</div>
           
-          <div class="flex items-center gap-2.5 my-1.5">
-            <span class="font-editorial-condensed text-[42px] font-black text-stone-950 leading-none">AT</span>
-            <div class="bg-[#0A2540] text-white px-3.5 py-1 rounded-sm flex items-center gap-2 shadow-sm">
+          <div class="flex items-center gap-2.5 my-1.5" data-field="brand_row">
+            <span class="font-editorial-condensed text-[42px] font-black text-stone-950 leading-none" data-field="label_at">AT</span>
+            <div class="bg-[#0A2540] text-white px-3.5 py-1 rounded-sm flex items-center gap-2 shadow-sm" data-field="brand_badge">
               <svg class="w-4 h-4 text-sky-400 fill-current" viewBox="0 0 24 24"><path d="M14 2L4 22h6l4-8 6-12h-6z"/></svg>
               <span class="font-black tracking-tight text-[15px] font-editorial-body" data-field="brand_name">{brand_name}</span>
             </div>
           </div>
 
-          <div class="font-editorial-condensed text-[42px] font-black text-stone-950 leading-[0.88]">AS A</div>
+          <div class="font-editorial-condensed text-[42px] font-black text-stone-950 leading-[0.88]" data-field="label_as_a">AS A</div>
           <div class="mt-1">
             <span class="editorial-red-box inline-block bg-rose-600 text-white font-editorial-condensed text-[38px] font-black px-3 py-0.5 rounded-xs tracking-tight shadow-xs leading-none" data-field="boxed_keyword">{boxed_kw}</span>
           </div>
@@ -1198,7 +1198,7 @@ def _render_bold_editorial_hook(slide: Dict[str, Any], brand_cat: str, brand_ser
 
         <!-- Anchor Stat & Hero Product Graphic -->
         <div class="flex items-end justify-between gap-3 mt-auto mb-3">
-          <div>
+          <div data-field="anchor_stat_box">
             <div class="text-[12px] font-black text-stone-950 uppercase tracking-tight" data-field="anchor_stat_label">{stat_label}</div>
             <div class="font-editorial-condensed text-[38px] font-black text-rose-600 leading-none tracking-tight mt-0.5" data-field="anchor_stat_value">
               {stat_val}
@@ -1206,7 +1206,7 @@ def _render_bold_editorial_hook(slide: Dict[str, Any], brand_cat: str, brand_ser
           </div>
 
           <!-- POS Device Mockup Illustration -->
-          <div class="w-24 h-32 bg-white border-2 border-stone-900 rounded-2xl p-2 flex flex-col justify-between shadow-md shrink-0">
+          <div class="w-24 h-32 bg-white border-2 border-stone-900 rounded-2xl p-2 flex flex-col justify-between shadow-md shrink-0" data-field="hero_graphic">
             <div class="bg-[#0A2540] text-white rounded px-1.5 py-0.5 text-[7px] font-black flex items-center gap-1 justify-center">
               <svg class="w-2.5 h-2.5 text-sky-400 fill-current" viewBox="0 0 24 24"><path d="M14 2L4 22h6l4-8 6-12h-6z"/></svg>
               <span>{brand_name}</span>

@@ -74,7 +74,7 @@
     currentSlide: 1,
     totalSlides: 1,
     isDrawerOpen: false,
-    isEditMode: false,
+    isEditMode: true,
     hasUnsavedStudioChanges: false,
   };
 
@@ -116,6 +116,12 @@
     const btnResetLayout = document.getElementById("btn-studio-reset-layout");
 
     if (btnEditMode) {
+      if (state.isEditMode) {
+        btnEditMode.textContent = "👁️ View Mode";
+        btnEditMode.style.background = "#0284c7";
+        btnEditMode.style.color = "#ffffff";
+        btnEditMode.style.borderColor = "#38bdf8";
+      }
       btnEditMode.addEventListener("click", toggleStudioEditMode);
     }
     if (btnSaveDraft) {
@@ -591,7 +597,7 @@
         styleTag.id = "autumn-editable-style";
         styleTag.textContent = `
           [contenteditable="true"] {
-            outline: 1.5px dashed rgba(2, 132, 199, 0.5) !important;
+            outline: 1.5px dashed rgba(2, 132, 199, 0.45) !important;
             border-radius: 4px !important;
             cursor: text !important;
             transition: outline 0.15s ease, background 0.15s ease !important;
@@ -606,8 +612,11 @@
           }
           .autumn-draggable-item {
             cursor: grab !important;
-            user-select: none;
+            touch-action: none !important;
             transition: box-shadow 0.15s ease, outline 0.15s ease;
+          }
+          .autumn-draggable-item:hover {
+            outline: 1.5px dashed #0284c7 !important;
           }
           .autumn-draggable-item.is-dragging {
             cursor: grabbing !important;
@@ -615,6 +624,7 @@
             box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35) !important;
             z-index: 9999 !important;
             outline: 2px solid #38bdf8 !important;
+            user-select: none !important;
           }
           .snap-guide-line {
             position: absolute;
@@ -640,7 +650,7 @@
         doc.head.appendChild(styleTag);
       }
 
-      const selector = "h1, h2, h3, h4, p, li, span.font-bold, .text-center div, .slide-headline, .slide-kicker, .slide-subtitle, .highlight, .highlight-box, .stat-number, .stat-label, .stat-delta, .quote-body, .quote-author, .quote-cite, .milestone-title, .milestone-desc, .journey-step, .kicker-badge, .badge, .node-label, .node-title, .node-sub, .node-desc, .comp-title, .comp-desc, .layer-title, .pillar-title, .rule-title, .rule-desc, .anti-pattern-item, .matrix-cell-title, .matrix-cell-desc, .takeaway-text, .step-badge, .step-title, .step-desc, .metric-pill, .summary-quote, .editorial-red-box, .font-editorial-condensed, [data-field]";
+      const selector = "h1, h2, h3, h4, p, li, span.font-bold, .text-center div, .slide-headline, .slide-kicker, .slide-subtitle, .highlight, .highlight-box, .stat-number, .stat-label, .stat-delta, .quote-body, .quote-author, .quote-cite, .milestone-title, .milestone-desc, .journey-step, .kicker-badge, .badge, .node-label, .node-title, .node-sub, .node-desc, .comp-title, .comp-desc, .layer-title, .pillar-title, .rule-title, .rule-desc, .anti-pattern-item, .matrix-cell-title, .matrix-cell-desc, .takeaway-text, .step-badge, .step-title, .step-desc, .metric-pill, .summary-quote, .editorial-red-box, .font-editorial-condensed, [data-field], [data-draggable]";
 
       doc.querySelectorAll(selector).forEach((el) => {
         if (el.classList.contains("editorial-slide") || el.classList.contains("slide-card") || el.id?.startsWith("slide-")) return;
@@ -703,8 +713,29 @@
           if (guideY) guideY.style.display = "none";
         };
 
-        doc.addEventListener("mousedown", (e) => {
-          if (!state.isEditMode || state.currentFormat !== "carousel") return;
+        // Suppress browser native text drag & drop inside iframe so it never cancels mousemove
+        doc.addEventListener("dragstart", (e) => {
+          e.preventDefault();
+          return false;
+        });
+
+        const startDragCandidate = (e) => {
+          if (e.button !== undefined && e.button !== 0) return;
+          if (state.currentFormat !== "carousel") return;
+
+          // If currently in view mode, auto-activate edit mode on first interaction
+          if (!state.isEditMode) {
+            state.isEditMode = true;
+            const btn = document.getElementById("btn-studio-edit-mode");
+            if (btn) {
+              btn.textContent = "👁️ View Mode";
+              btn.style.background = "#0284c7";
+              btn.style.color = "#ffffff";
+              btn.style.borderColor = "#38bdf8";
+            }
+            applyStudioEditModeToIframe();
+          }
+
           const target = e.target.closest(".autumn-draggable-item, [data-field], [data-draggable]");
           if (!target || target.classList.contains("editorial-slide") || target.id?.startsWith("slide-")) return;
 
@@ -714,26 +745,46 @@
           dragCandidate = {
             el: target,
             container: container,
+            pointerId: e.pointerId,
             startX: e.clientX,
             startY: e.clientY,
             offsetX: e.clientX - rect.left,
             offsetY: e.clientY - rect.top,
+            origWidth: rect.width,
             hasMoved: false,
           };
-        });
+        };
 
-        doc.addEventListener("mousemove", (e) => {
-          if (!dragCandidate || !state.isEditMode) return;
+        const handleDragMove = (e) => {
+          if (!dragCandidate) return;
           const dx = e.clientX - dragCandidate.startX;
           const dy = e.clientY - dragCandidate.startY;
 
           if (!dragCandidate.hasMoved) {
-            if (Math.hypot(dx, dy) < 5) return;
+            if (Math.hypot(dx, dy) < 4) return;
             dragCandidate.hasMoved = true;
             dragCandidate.el.classList.add("is-dragging");
+
+            // Pointer capture guarantees tracking across fast moves
+            if (dragCandidate.pointerId !== undefined && dragCandidate.el.setPointerCapture) {
+              try {
+                dragCandidate.el.setPointerCapture(dragCandidate.pointerId);
+              } catch (err) {}
+            }
+
             if (doc.activeElement && doc.activeElement.blur) doc.activeElement.blur();
+            try {
+              doc.getSelection()?.removeAllRanges();
+            } catch (err) {}
+
             dragCandidate.el.setAttribute("contenteditable", "false");
+            doc.body.style.userSelect = "none";
+            if (!dragCandidate.el.style.width && dragCandidate.origWidth > 20) {
+              dragCandidate.el.style.width = `${Math.ceil(dragCandidate.origWidth)}px`;
+            }
           }
+
+          if (e.preventDefault) e.preventDefault();
 
           const container = dragCandidate.container;
           const cRect = container.getBoundingClientRect();
@@ -744,9 +795,9 @@
           let xPct = (rawX / cRect.width) * 100;
           let yPct = (rawY / cRect.height) * 100;
 
-          // Safe margin constraints (2% to 88%)
-          xPct = Math.max(2, Math.min(88, xPct));
-          yPct = Math.max(2, Math.min(88, yPct));
+          // Safe margin constraints (1% to 92%)
+          xPct = Math.max(1, Math.min(92, xPct));
+          yPct = Math.max(1, Math.min(92, yPct));
 
           hideSnapGuides();
 
@@ -769,16 +820,25 @@
           dragCandidate.el.setAttribute("data-pos-x", xPct.toFixed(2));
           dragCandidate.el.setAttribute("data-pos-y", yPct.toFixed(2));
           dragCandidate.el.classList.add("custom-drag-positioned");
-        });
+        };
 
-        const endDrag = () => {
+        const endDrag = (e) => {
           if (dragCandidate) {
+            if (dragCandidate.pointerId !== undefined && dragCandidate.el.releasePointerCapture) {
+              try {
+                if (dragCandidate.el.hasPointerCapture(dragCandidate.pointerId)) {
+                  dragCandidate.el.releasePointerCapture(dragCandidate.pointerId);
+                }
+              } catch (err) {}
+            }
+            doc.body.style.userSelect = "";
+
             if (dragCandidate.hasMoved) {
               dragCandidate.el.classList.remove("is-dragging");
               const movedEl = dragCandidate.el;
               setTimeout(() => {
                 if (state.isEditMode) movedEl.setAttribute("contenteditable", "true");
-              }, 50);
+              }, 80);
 
               state.hasUnsavedStudioChanges = true;
               const btnSave = document.getElementById("btn-studio-save-draft");
@@ -793,6 +853,15 @@
           }
         };
 
+        // Pointer event listeners (primary modern mechanism)
+        doc.addEventListener("pointerdown", startDragCandidate, { passive: false });
+        doc.addEventListener("pointermove", handleDragMove, { passive: false });
+        doc.addEventListener("pointerup", endDrag);
+        doc.addEventListener("pointercancel", endDrag);
+
+        // Mouse event fallbacks
+        doc.addEventListener("mousedown", startDragCandidate);
+        doc.addEventListener("mousemove", handleDragMove);
         doc.addEventListener("mouseup", endDrag);
         doc.addEventListener("mouseleave", endDrag);
       }
