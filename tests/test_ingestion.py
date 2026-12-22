@@ -63,35 +63,21 @@ def test_ingestion_api_text_job():
     assert updated["transcript"] == "Pasted blog draft text."
 
 
-@patch("services.ingestion.search.DDGS")
-def test_ingestion_api_topic_job(mock_ddgs_cls):
-    mock_instance = MagicMock()
-    mock_instance.__enter__.return_value = mock_instance
-    mock_instance.text.return_value = [
-        {"title": "Agentic AI 2026", "body": "Overview of autonomous agent workflows.", "href": "https://example.com/1"},
-        {"title": "LangGraph in Production", "body": "How to orchestrate stateful LLM apps.", "href": "https://example.com/2"},
-        {"title": "Microservices with Python", "body": "Designing clean event-driven services.", "href": "https://example.com/3"},
-    ]
-    mock_ddgs_cls.return_value = mock_instance
-
-    job = create_job(source_kind="topic", source_value="AI workflows", options={})
-    client = TestClient(ingestion_app)
-
-    resp = client.post("/ingest", json={"job_id": job["id"]})
-    assert resp.status_code == 200
-    data = resp.json()
-    assert "Agentic AI 2026" in data["transcript"]
-    assert len(data["sources"]) == 3
-    assert "https://example.com/1" in data["sources"]
-
-    updated = get_job(job["id"])
-    assert updated["transcript"] != ""
-    assert len(updated["sources"]) == 3
-
-
-def test_gateway_empty_topic_validation():
+def test_gateway_rejects_topic_source_kind():
+    """Verify Topic input mode is removed from both API and Create Content UI."""
     client = TestClient(gateway_app)
-    resp = client.post("/api/jobs", json={"source_kind": "topic", "source_value": "   "})
+    resp = client.post("/api/jobs", json={"source_kind": "topic", "source_value": "AI workflows"})
+    assert resp.status_code == 400
+
+    from pathlib import Path
+    index_html = Path("services/gateway/static/index.html").read_text(encoding="utf-8")
+    assert 'data-tab="tab-topic"' not in index_html
+    assert 'id="tab-topic"' not in index_html
+
+
+def test_gateway_empty_text_validation():
+    client = TestClient(gateway_app)
+    resp = client.post("/api/jobs", json={"source_kind": "text", "source_value": "   "})
     assert resp.status_code == 422
 
 

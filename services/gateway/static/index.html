@@ -7,7 +7,7 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍂</text></svg>">
     <link rel="stylesheet" href="/app.css?v=6">
     <link rel="stylesheet" href="/template_studio.css?v=6">
-    <link rel="stylesheet" href="/video_studio.css?v=6">
+    <link rel="stylesheet" href="/video_studio.css?v=10">
 </head>
 <body>
     <div class="app-layout">
@@ -22,6 +22,7 @@
                 <a href="#video-studio" class="nav-item" id="nav-video-studio">🎬 Video Studio</a>
                 <a href="#history" class="nav-item" id="nav-history">History</a>
                 <a href="#studio" class="nav-item" id="nav-studio">🎨 Infographics Studio</a>
+                <a href="#kb" class="nav-item" id="nav-kb">📚 Knowledge Base</a>
                 <a href="#schedule" class="nav-item" id="nav-schedule">Schedule</a>
                 <a href="#settings" class="nav-item" id="nav-settings">Settings</a>
             </nav>
@@ -54,40 +55,31 @@
                     </div>
                 </div>
 
-                <!-- Input Tabs -->
-                <div class="tabs-nav">
-                    <button type="button" class="tab-btn active" data-tab="tab-text">Paste text</button>
-                    <button type="button" class="tab-btn" data-tab="tab-file">Upload file</button>
-                    <button type="button" class="tab-btn" data-tab="tab-topic">Topic</button>
+                <!-- Mandatory Proof-of-Work Evidence Guardrail -->
+                <div id="evidence-guardrail-banner" style="margin-bottom: 14px; padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(217, 119, 6, 0.12); color: #fde68a; font-size: 0.84rem; font-weight: 500;">
+                    ⚠️ Proof-of-Work Required: You must provide <strong>both</strong> a Transcript/Document AND a Video Recording before generating any content.
                 </div>
 
                 <form id="job-form">
-                    <!-- Tab 1: Paste Text -->
-                    <div id="tab-text" class="tab-pane active">
-                        <div class="form-group">
-                            <label for="source-text">Source Content</label>
-                            <textarea id="source-text" rows="5" placeholder="Paste article draft, ideas, or transcript text..."></textarea>
+                    <!-- Evidence 1: Transcript or Document (Required) -->
+                    <div class="form-group" style="padding: 12px; border: 1px solid var(--color-border, #334155); border-radius: 8px; margin-bottom: 12px;">
+                        <label for="source-text" style="font-weight: 600;">1. Transcript / Document <span style="color: #f87171;">* (Required)</span></label>
+                        <textarea id="source-text" rows="4" placeholder="Paste your transcript, notes, or article draft..."></textarea>
+                        <div style="margin-top: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <span style="font-size: 0.78rem; color: #94a3b8;">Or upload document/subtitle:</span>
+                            <input type="file" id="source-doc-file" accept=".pdf,.docx,.doc,.txt,.md,.markdown,.srt,.vtt" style="font-size: 0.8rem;">
                         </div>
+                        <p class="input-hint">Supported files: .pdf, .docx, .txt, .md, .srt, .vtt</p>
                     </div>
 
-                    <!-- Tab 2: Upload File -->
-                    <div id="tab-file" class="tab-pane">
-                        <div class="form-group">
-                            <label for="source-file">Select Document, Media, or Transcript File (Max 200MB)</label>
-                            <input type="file" id="source-file" accept=".pdf,.docx,.doc,.txt,.md,.markdown,.srt,.vtt,.mp4,.mov,.wav,.mp3">
-                            <p class="input-hint">Supported: Documents (.pdf, .docx, .txt, .md), Subtitles (.srt, .vtt), Audio/Video (.mp4, .mov, .wav, .mp3)</p>
-                        </div>
+                    <!-- Evidence 2: Video Recording (Required) -->
+                    <div class="form-group" style="padding: 12px; border: 1px solid var(--color-border, #334155); border-radius: 8px; margin-bottom: 12px;">
+                        <label for="source-video-file" style="font-weight: 600;">2. Video Recording <span style="color: #f87171;">* (Required)</span></label>
+                        <input type="file" id="source-video-file" accept=".mp4,.mov,.webm,.mkv">
+                        <p class="input-hint">Required proof-of-work video (.mp4, .mov, .webm, .mkv, Max 200MB)</p>
                     </div>
 
-                    <!-- Tab 3: Topic -->
-                    <div id="tab-topic" class="tab-pane">
-                        <div class="form-group">
-                            <label for="source-topic">Topic or Search Query</label>
-                            <input type="text" id="source-topic" class="text-input" placeholder="e.g. Agentic AI workflows in 2026">
-                        </div>
-                    </div>
-
-                    <!-- Optional Focus Hashtags (Applies across Text, File/Video, and Topic) -->
+                    <!-- Optional Focus Hashtags (Applies across Text and File/Video) -->
                     <div class="form-group focus-hashtags-group">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <label for="focus-hashtags-input">Focus Hashtags <span style="font-weight: 400; color: #64748b;">(Optional)</span></label>
@@ -231,8 +223,17 @@
                     </div>
                     </div>
 
+                    <!-- Authenticity Guardrail Rejection & Conditional Override -->
+                    <div id="authenticity-error-banner" style="display: none; margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.55); background: rgba(185, 28, 28, 0.16); color: #fca5a5; font-size: 0.84rem;"></div>
+                    <div id="human-attestation-container" style="display: none; margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(217, 119, 6, 0.12); color: #fde68a; font-size: 0.82rem;">
+                        <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;">
+                            <input type="checkbox" id="human-attestation-checkbox">
+                            <span>I confirm this proof-of-work is genuinely human-created (submission will still be marked as AI-flagged in records).</span>
+                        </label>
+                    </div>
+
                     <div class="form-actions">
-                        <button type="submit" id="start-btn" class="btn btn-primary">Start Job</button>
+                        <button type="submit" id="start-btn" class="btn btn-primary" disabled>Start Job</button>
                     </div>
                 </form>
             </section>
@@ -245,12 +246,45 @@
                         <p id="result-subtitle" class="subtitle">Generated Assets</p>
                     </div>
                     <div style="display: flex; gap: 8px; align-items: center;">
+                        <button type="button" id="btn-sync-kb-result" class="btn btn-secondary" title="Sync this job's inputs &amp; outputs to Knowledge Base">📚 Sync to KB</button>
                         <button type="button" id="btn-regen-all-result" class="btn btn-regen">✨ Refine / Regenerate All</button>
                         <button type="button" id="close-result-btn" class="btn btn-secondary">Close Viewer</button>
                     </div>
                 </div>
                 <div id="result-body" class="result-container">
                     <!-- Populated dynamically -->
+                </div>
+            </section>
+
+            <!-- Knowledge Base & Obsidian Knowledge Graph Section -->
+            <section id="kb-section" class="card" style="display: none;">
+                <div class="card-header" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                    <div>
+                        <h2>📚 Knowledge Base &amp; Obsidian Graph</h2>
+                        <p class="subtitle">Explore linked transcripts, blogs, carousels, videos, and concepts from <strong id="kb-active-backend-label">LOCAL</strong>.</p>
+                    </div>
+                    <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                        <input type="text" id="kb-graph-search" class="text-input" placeholder="Filter nodes or concepts..." style="width: 210px; padding: 6px 10px;">
+                        <button type="button" id="btn-refresh-kb-graph" class="btn btn-secondary">↻ Refresh Graph</button>
+                        <button type="button" id="btn-retry-kb-syncs" class="btn btn-secondary" title="Retry failed external KB syncs">⚠️ Retry Failed Syncs</button>
+                    </div>
+                </div>
+                <div class="kb-workspace">
+                    <div class="kb-graph-pane">
+                        <canvas id="kb-graph-canvas" width="760" height="540"></canvas>
+                        <div class="kb-legend">
+                            <span><i style="background:#38bdf8;"></i> Job</span>
+                            <span><i style="background:#a855f7;"></i> Concept</span>
+                            <span><i style="background:#94a3b8;"></i> Transcript</span>
+                            <span><i style="background:#10b981;"></i> Blog</span>
+                            <span><i style="background:#f59e0b;"></i> Carousel</span>
+                            <span><i style="background:#ec4899;"></i> Video</span>
+                        </div>
+                    </div>
+                    <div class="kb-reader-pane">
+                        <div id="kb-reader-header" class="kb-reader-header">Select any node to read its note</div>
+                        <div id="kb-note-reader" class="kb-note-reader">Click a node in the Knowledge Graph to inspect its saved Markdown, transcript, or concept links.</div>
+                    </div>
                 </div>
             </section>
 
@@ -535,6 +569,76 @@
                         </select>
                     </div>
 
+                    <h3 style="margin-top: 2rem; margin-bottom: 1rem; font-size: 1.1rem; color: #1e293b;">Knowledge Base Storage &amp; Credentials</h3>
+                    <div class="form-group">
+                        <label for="setting-kb-backend">Knowledge Base Destination</label>
+                        <select id="setting-kb-backend" class="text-input">
+                            <option value="local">Local Folder (Obsidian Vault)</option>
+                            <option value="github">GitHub Repository</option>
+                            <option value="sharepoint">SharePoint Document Library</option>
+                        </select>
+                    </div>
+
+                    <div id="kb-creds-local" class="kb-creds-panel">
+                        <div class="form-group">
+                            <label for="setting-kb-local-path">Local Vault Folder Path</label>
+                            <input type="text" id="setting-kb-local-path" class="text-input" placeholder="e.g. C:\Users\You\Documents\AutumnKB (blank = data/knowledge_base)">
+                        </div>
+                    </div>
+
+                    <div id="kb-creds-github" class="kb-creds-panel" style="display: none;">
+                        <div class="form-group">
+                            <label for="setting-kb-gh-token">GitHub Personal Access Token (PAT)</label>
+                            <input type="password" id="setting-kb-gh-token" class="text-input" placeholder="ghp_... (repo write scope)">
+                        </div>
+                        <div class="form-group">
+                            <label for="setting-kb-gh-repo">Repository (owner/repo)</label>
+                            <input type="text" id="setting-kb-gh-repo" class="text-input" placeholder="e.g. username/autumn-kb">
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group flex-1">
+                                <label for="setting-kb-gh-branch">Branch</label>
+                                <input type="text" id="setting-kb-gh-branch" class="text-input" value="main">
+                            </div>
+                            <div class="form-group flex-1">
+                                <label for="setting-kb-gh-folder">Base Folder</label>
+                                <input type="text" id="setting-kb-gh-folder" class="text-input" value="AutumnKB">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="kb-creds-sharepoint" class="kb-creds-panel" style="display: none;">
+                        <div class="form-group">
+                            <label for="setting-kb-sp-site">SharePoint Site URL</label>
+                            <input type="url" id="setting-kb-sp-site" class="text-input" placeholder="https://contoso.sharepoint.com/sites/KnowledgeBase">
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group flex-1">
+                                <label for="setting-kb-sp-tenant">Azure Tenant ID</label>
+                                <input type="text" id="setting-kb-sp-tenant" class="text-input" placeholder="xxxxxxxx-xxxx-...">
+                            </div>
+                            <div class="form-group flex-1">
+                                <label for="setting-kb-sp-client-id">App Client ID</label>
+                                <input type="text" id="setting-kb-sp-client-id" class="text-input" placeholder="xxxxxxxx-xxxx-...">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group flex-1">
+                                <label for="setting-kb-sp-secret">App Client Secret</label>
+                                <input type="password" id="setting-kb-sp-secret" class="text-input" placeholder="Client secret">
+                            </div>
+                            <div class="form-group flex-1">
+                                <label for="setting-kb-sp-folder">Library Folder</label>
+                                <input type="text" id="setting-kb-sp-folder" class="text-input" value="AutumnKB">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; align-items: center; gap: 12px; margin-top: 10px;">
+                        <button type="button" id="btn-test-kb-connection" class="btn btn-secondary">🔌 Test Connection</button>
+                        <span id="kb-test-result" style="font-size: 0.85rem;"></span>
+                    </div>
+
                     <div class="form-actions" style="margin-top: 1.5rem;">
                         <button type="submit" id="save-settings-btn" class="btn btn-primary">Save Settings</button>
                     </div>
@@ -641,7 +745,7 @@
                     <div class="video-topbar-actions">
                         <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; color: #cbd5e1; cursor: pointer;">
                             <input type="checkbox" id="chk-burn-subtitles" checked style="cursor: pointer;">
-                            <span>💬 Karaoke Subtitles</span>
+                            <span>💬 Subtitles</span>
                         </label>
                         <label style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.76rem; color: #cbd5e1; cursor: pointer;">
                             <input type="checkbox" id="chk-enable-sfx" checked style="cursor: pointer;">
@@ -650,15 +754,18 @@
                         <button type="button" id="btn-toggle-safe-zones" class="btn-ctrl" style="font-size: 0.78rem;" title="Toggle 9:16 Instagram/TikTok Safe Margins">
                             📐 Safe Zones
                         </button>
+                        <button type="button" id="btnProReelPreset" class="pro-reel-preset-btn" title="One-click 9:16 Pro Reel: Pro Pill Captions + Dynamic 50/50 Split + Smart Zoom + Studio Sound + Silence Cleanup">
+                            ✨ Pro Reel Preset
+                        </button>
                         <select id="video-export-ratio" class="field-select" style="font-size: 0.8rem; max-width: 210px;">
                             <option value="16:9" selected>🖥️ 16:9 (YouTube / LinkedIn)</option>
                             <option value="9:16">📱 9:16 Reel (IG / TikTok)</option>
                         </select>
-                        <button type="button" id="btn-export-video" class="submit-btn" style="padding: 6px 14px; font-size: 0.8rem; font-weight: 600; background: #059669; color: #fff; display: inline-flex; align-items: center; gap: 6px;">
-                            <span>⬇️</span> Export Video with Overlays
+                        <button type="button" id="btn-export-video" class="submit-btn" style="padding: 6px 14px; font-size: 0.8rem; font-weight: 600; background: #EA4300; color: #fff; display: inline-flex; align-items: center; gap: 6px;">
+                            <span>⬇️</span> Export Video
                         </button>
                         <button type="button" id="btn-replace-recording" class="btn-ctrl" style="font-size: 0.8rem;">
-                            🔄 Replace Recording
+                            🔄 Replace
                         </button>
                     </div>
                 </div>
@@ -703,101 +810,257 @@
                     <div id="video-upload-status" style="display: none; margin-top: 18px; color: #38bdf8; font-weight: 600; font-size: 0.9rem;"></div>
                 </div>
 
-                <!-- 2. Interactive Workspace (Visible when recording is present) -->
-                <div id="video-workspace-box" class="video-workspace" style="display: none;">
-                    <!-- Left: Video Player & Visual Scrubber Stage -->
-                    <div class="video-stage-panel">
-                        <div class="video-viewport">
-                            <video id="studio-video-element" class="video-element" controls playsinline controlsList="nodownload"></video>
-                            <!-- Safe Zone Guidelines for Reels -->
-                            <div id="video-safe-zone-overlay" class="safe-zone-overlay" style="display: none;">
-                                <div class="safe-zone-top">Top Safe Margin (15% Header)</div>
-                                <div class="safe-zone-bottom">Bottom Safe Margin (22% Caption &amp; UI)</div>
+                <!-- 2. Interactive DaVinci-Style NLE Workspace (Visible when recording is present) -->
+                <div id="video-workspace-box" class="nle-workspace-shell" style="display: none;">
+                    <div class="nle-top-grid">
+                        <!-- Left Pane: Media & Infographics Pool -->
+                        <aside id="nle-media-pool" class="nle-pane nle-media-pool">
+                            <div class="nle-pane-header">
+                                <span>📁 Media Pool</span>
+                                <span style="font-size: 0.7rem; color: #71717a;">Assets</span>
                             </div>
-                            <!-- Live Overlay Layer -->
-                            <div id="video-overlay-layer" class="video-overlay-layer">
-                                <div id="video-overlay-card" class="overlay-graphic-card">
-                                    <div class="overlay-card-header">
-                                        <span id="overlay-graphic-title">Infographic Overlay</span>
-                                        <span style="font-size: 0.72rem; color: #94a3b8;">Code Rendered</span>
+                            <div id="nle-media-pool-list" class="nle-media-pool-list">
+                                <div class="nle-pool-empty">Loading media &amp; infographics...</div>
+                            </div>
+                        </aside>
+
+                        <!-- Center Pane: Program Monitor & Transport -->
+                        <div class="nle-pane nle-monitor-pane">
+                            <div class="nle-pane-header">
+                                <span>🖥️ Program Monitor</span>
+                                <span id="video-time-display" class="nle-timecode">00:00:00:00</span>
+                            </div>
+                            <div class="video-viewport">
+                                <video id="studio-video-element" class="video-element" controls playsinline controlsList="nodownload"></video>
+                                <div id="video-safe-zone-overlay" class="safe-zone-overlay" style="display: none;">
+                                    <div class="safe-zone-top">Top Safe Margin (15% Header)</div>
+                                    <div class="safe-zone-bottom">Bottom Safe Margin (22% Caption &amp; UI)</div>
+                                </div>
+                                <div id="video-overlay-layer" class="video-overlay-layer">
+                                    <div id="video-overlay-card" class="overlay-graphic-card">
+                                        <div class="overlay-card-header">
+                                            <span id="overlay-graphic-title">Infographic Overlay</span>
+                                            <span style="font-size: 0.72rem; color: #94a3b8;">Code Rendered</span>
+                                        </div>
+                                        <div id="overlay-graphic-body" class="overlay-card-body"></div>
                                     </div>
-                                    <div id="overlay-graphic-body" class="overlay-card-body"></div>
+                                </div>
+                                <div id="video-crop-overlay" class="video-crop-overlay" style="display: none;">
+                                    <div id="video-crop-rect" class="crop-box-rect">
+                                        <div class="crop-edge-handle edge-top" data-edge="top"></div>
+                                        <div class="crop-edge-handle edge-bottom" data-edge="bottom"></div>
+                                        <div class="crop-edge-handle edge-left" data-edge="left"></div>
+                                        <div class="crop-edge-handle edge-right" data-edge="right"></div>
+                                        <span class="crop-box-label">Content Area</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="nle-transport-bar">
+                                <button type="button" id="btn-video-playpause" class="btn-ctrl">▶️ Play</button>
+                                <div class="nle-section-bar">
+                                    <button type="button" id="btn-set-in" class="btn-ctrl" style="font-size: 0.72rem;" title="Set Start (In) line to playhead">[ Set In</button>
+                                    <button type="button" id="btn-set-out" class="btn-ctrl" style="font-size: 0.72rem;" title="Set End (Out) line to playhead">Set Out ]</button>
+                                    <span id="nle-range-readout" class="nle-range-readout">0.0s → 5.0s</span>
+                                    <select id="section-archetype-select" class="field-select" style="font-size: 0.72rem; padding: 2px 6px; width: auto;" title="Diagram type for selected section">
+                                        <option value="auto">Auto Diagram</option>
+                                        <option value="flowchart">Flowchart</option>
+                                        <option value="stats">Stats</option>
+                                        <option value="process">Process</option>
+                                        <option value="comparison">Comparison</option>
+                                        <option value="layered_architecture">Architecture</option>
+                                        <option value="flywheel_loop">Flywheel</option>
+                                        <option value="takeaway">Takeaway</option>
+                                    </select>
+                                    <button type="button" id="btn-make-section-infographic" class="preset-btn" style="font-size: 0.74rem; background: #EA4300; color: #fff; font-weight: 700;" title="Generate infographic from transcript between In &amp; Out lines">✨ Make Infographic for Section</button>
+                                </div>
+                                <div class="video-crop-controls" style="margin-left: auto; display: flex; align-items: center; gap: 6px;">
+                                    <span id="video-crop-status" style="font-size: 0.72rem; color: #a1a1aa;">Full Frame</span>
+                                    <button type="button" id="btn-auto-crop-video" class="preset-btn" style="font-size: 0.74rem; background: #0284c7; color: #fff;" title="Automatically detect &amp; crop out taskbar/icons">🎯 Auto-Crop</button>
+                                    <button type="button" id="btn-toggle-crop-box" class="preset-btn" style="font-size: 0.74rem;">✂️ Edit Crop</button>
+                                    <button type="button" id="btn-reset-crop-video" class="focus-clear-btn" style="font-size: 0.74rem;">↺ Reset</button>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Player Controls Bar -->
-                        <div class="video-controls-bar">
-                            <button type="button" id="btn-video-playpause" class="btn-ctrl">▶️ Play</button>
-                            <span id="video-time-display" class="time-display">0:00 / 0:30</span>
-                        </div>
+                        <!-- Right Pane: Tabbed NLE Inspector -->
+                        <aside class="nle-pane nle-inspector-pane">
+                            <div class="nle-inspector-tabs">
+                                <button type="button" class="nle-inspector-tab active" data-nle-tab="cue">🎛️ Cues</button>
+                                <button type="button" class="nle-inspector-tab" data-nle-tab="pro">✨ Pro Reels</button>
+                                <button type="button" class="nle-inspector-tab" data-nle-tab="audio">🎙️ Audio &amp; Cuts</button>
+                            </div>
 
-                        <!-- Timeline Scrubber & Cues -->
-                        <div class="timeline-track-container">
-                            <div style="font-size: 0.78rem; font-weight: 600; color: #94a3b8; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
-                                <span>🎙️ TIMELINE &amp; SPEECH WAVEFORM</span>
-                                <span style="font-size: 0.72rem; color: #64748b;">Drag cue to move • Drag edges to trim • Click waveform to seek</span>
+                            <!-- Tab 1: Overlay Cues & Properties -->
+                            <div class="nle-inspector-body active" data-nle-panel="cue">
+                                <div class="inspector-header" style="margin-bottom: 8px;">
+                                    <span>Overlay Cues</span>
+                                    <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+                                        <button type="button" id="btn-auto-place-cues" class="preset-btn" style="font-size: 0.7rem; background: #0284c7; color: #fff;">✨ Auto</button>
+                                        <button type="button" id="btn-ai-align-cues" class="preset-btn" style="font-size: 0.7rem; background: #6366f1; color: #fff;">🧠 AI</button>
+                                        <button type="button" id="btn-add-video-cue" class="preset-btn" style="font-size: 0.7rem;">➕</button>
+                                        <button type="button" id="btn-delete-video-cue" class="focus-clear-btn" style="font-size: 0.7rem;">🗑️</button>
+                                        <button type="button" id="btn-save-video-cues" class="preset-btn" style="font-size: 0.7rem; background: #059669; color: #fff;">💾 Save</button>
+                                    </div>
+                                </div>
+                                <div id="video-auto-align-confirm" class="auto-align-confirm-bar" style="display: none;">
+                                    <div style="font-size: 0.74rem; color: #fde68a; margin-bottom: 6px;">Replace existing cues with auto-placed infographics?</div>
+                                    <div style="display: flex; gap: 6px;">
+                                        <button type="button" id="btn-confirm-auto-align" class="preset-btn" style="font-size: 0.72rem; background: #0284c7; color: #fff;">Confirm</button>
+                                        <button type="button" id="btn-cancel-auto-align" class="focus-clear-btn" style="font-size: 0.72rem;">Cancel</button>
+                                    </div>
+                                </div>
+                                <div id="video-cue-list" class="cue-list-container"></div>
+                                <div class="inspector-fields">
+                                    <div id="cue-voice-match-box" class="cue-voice-quote" style="display: none;"></div>
+                                    <div class="field-row-2">
+                                        <div class="field-group">
+                                            <label class="field-label" for="field-cue-start">Start (s)</label>
+                                            <input type="number" id="field-cue-start" class="field-input" step="0.5" min="0">
+                                        </div>
+                                        <div class="field-group">
+                                            <label class="field-label" for="field-cue-duration">Duration (s)</label>
+                                            <input type="number" id="field-cue-duration" class="field-input" step="0.5" min="1">
+                                        </div>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="field-cue-layout">Layout Archetype</label>
+                                        <select id="field-cue-layout" class="field-select">
+                                            <option value="spotlight_pip_left">Spotlight (Infographic Full + Video Bottom-Left)</option>
+                                            <option value="fullscreen_focus">Fullscreen Focus (Dimmed Background)</option>
+                                            <option value="dock_bottom">Dock Bottom (Lower-Third Banner)</option>
+                                            <option value="dock_top">Dock Top (Upper-Third Banner)</option>
+                                            <option value="pip_bottom_right">Corner PiP (Bottom-Right Card)</option>
+                                            <option value="pip_top_right">Corner PiP (Top-Right Card)</option>
+                                        </select>
+                                    </div>
+                                    <div class="field-group">
+                                        <label class="field-label" for="field-cue-transition">Transition</label>
+                                        <select id="field-cue-transition" class="field-select">
+                                            <option value="fade_in_scale">Fade In &amp; Scale</option>
+                                            <option value="slide_up">Slide Up From Bottom</option>
+                                            <option value="pop_in">Subtle Pop In</option>
+                                        </select>
+                                    </div>
+                                    <button type="button" id="btn-open-asset-picker" class="preset-btn" style="width: 100%; margin-top: 6px; background: #0284c7; color: white; padding: 7px 10px; font-size: 0.78rem; font-weight: 600;">
+                                        🖼️ Choose from Job Infographics
+                                    </button>
+                                </div>
                             </div>
-                            <div id="video-timeline-ruler" class="timeline-ruler">
-                                <canvas id="video-waveform-canvas" class="waveform-canvas"></canvas>
-                                <div id="video-playhead" class="timeline-playhead" style="left: 0%;"></div>
-                                <div id="video-timeline-cues"></div>
+
+                            <!-- Tab 2: Pro Reels Settings -->
+                            <div class="nle-inspector-body" data-nle-panel="pro">
+                                <div class="nle-toggle-row">
+                                    <span>🔀 Dynamic 50/50 Split</span>
+                                    <input type="checkbox" id="chkDynamicSplit" class="nle-switch">
+                                </div>
+                                <div class="nle-toggle-row">
+                                    <span>🔍 Smart Zoom</span>
+                                    <input type="checkbox" id="chkSmartZoom" class="nle-switch">
+                                </div>
+                                <div class="field-group" style="margin-top: 8px;">
+                                    <label class="field-label" for="captionStyleSelect">Caption Style</label>
+                                    <select id="captionStyleSelect" class="field-select">
+                                        <option value="karaoke">Karaoke</option>
+                                        <option value="pro_pill">Pro Pill (Reels)</option>
+                                    </select>
+                                </div>
+                                <div class="nle-toggle-row" style="margin-top: 10px;">
+                                    <span>🏷️ Opening Hook Banner</span>
+                                    <input type="checkbox" id="chkHookEnabled" class="nle-switch">
+                                </div>
+                                <div class="field-group" style="margin-top: 6px;">
+                                    <label class="field-label" for="hookTopInput">Top Pill (White)</label>
+                                    <input type="text" id="hookTopInput" class="field-input" value="The $0 video editor">
+                                </div>
+                                <div class="field-group">
+                                    <label class="field-label" for="hookBottomInput">Bottom Pill (Accent)</label>
+                                    <input type="text" id="hookBottomInput" class="field-input" value="Autumn Studio">
+                                </div>
                             </div>
-                        </div>
+
+                            <!-- Tab 3: Audio & Silence Cuts -->
+                            <div class="nle-inspector-body" data-nle-panel="audio">
+                                <div class="nle-toggle-row">
+                                    <span>✂️ Clean Silences &amp; Fillers</span>
+                                    <input type="checkbox" id="cleanupToggle" class="nle-switch">
+                                </div>
+                                <div class="nle-toggle-row">
+                                    <span>Include Soft Fillers</span>
+                                    <input type="checkbox" id="cleanupSoftFillers" class="nle-switch">
+                                </div>
+                                <div class="field-group" style="margin-top: 6px;">
+                                    <label class="field-label" for="cleanupThreshold">Silence Threshold</label>
+                                    <select id="cleanupThreshold" class="field-select">
+                                        <option value="0.5">0.5s</option>
+                                        <option value="0.7" selected>0.7s</option>
+                                        <option value="1.0">1.0s</option>
+                                        <option value="1.5">1.5s</option>
+                                    </select>
+                                </div>
+                                <div style="margin-top: 8px;">
+                                    <span id="cleanupSavedBadge" class="cleanup-saved-badge">Saved 0.0s</span>
+                                </div>
+                                <div class="nle-toggle-row" style="margin-top: 12px;">
+                                    <span>🎙️ Studio Sound</span>
+                                    <input type="checkbox" id="chkStudioSound" class="nle-switch">
+                                </div>
+                            </div>
+                        </aside>
                     </div>
 
-                    <!-- Right: Cue Inspector & Properties Panel -->
-                    <div class="video-inspector-panel">
-                        <div class="inspector-header">
-                            <span>Overlay Cues</span>
-                            <div style="display: flex; gap: 6px;">
-                                <button type="button" id="btn-add-video-cue" class="preset-btn" style="font-size: 0.74rem;">➕ Add</button>
-                                <button type="button" id="btn-delete-video-cue" class="focus-clear-btn" style="font-size: 0.74rem;">🗑️ Del</button>
-                                <button type="button" id="btn-save-video-cues" class="preset-btn" style="font-size: 0.74rem; background: #059669; color: #fff;">💾 Save</button>
+                    <!-- Full-Width 4-Track NLE Timeline Dock (V3 / V2 / V1 / A1) -->
+                    <div class="nle-timeline-dock">
+                        <div class="nle-timeline-header">
+                            <span style="font-weight: 700; color: #e4e4e7;">TIMELINE</span>
+                            <div class="nle-lanes-legend">
+                                <span class="nle-lane-pill lane-hook">V3 Captions</span>
+                                <span class="nle-lane-pill lane-overlays">V2 Overlays</span>
+                                <span class="nle-lane-pill lane-video">V1 Video</span>
+                                <span class="nle-lane-pill lane-cuts">A1 Audio</span>
                             </div>
+                            <span style="font-size: 0.72rem; color: #71717a;">Drag V2 blocks to move/trim • Click ruler or waveform to seek</span>
                         </div>
 
-                        <!-- Cues List -->
-                        <div id="video-cue-list" class="cue-list-container"></div>
+                        <div class="nle-tracks-grid">
+                            <!-- Track Labels Column -->
+                            <div class="nle-track-labels">
+                                <div class="nle-track-label ruler-spacer">TC</div>
+                                <div class="nle-track-label">V3 <small>Text</small></div>
+                                <div class="nle-track-label">V2 <small>Cues</small></div>
+                                <div class="nle-track-label">V1 <small>Rec</small></div>
+                                <div class="nle-track-label">A1 <small>Wave</small></div>
+                            </div>
 
-                        <!-- Cue Property Editor -->
-                        <div class="inspector-fields">
-                            <div style="font-size: 0.8rem; font-weight: 700; color: #cbd5e1; margin-bottom: 4px;">Edit Selected Cue</div>
-                            
-                            <div class="field-row-2">
-                                <div class="field-group">
-                                    <label class="field-label" for="field-cue-start">Start Time (s)</label>
-                                    <input type="number" id="field-cue-start" class="field-input" step="0.5" min="0">
+                            <!-- Track Lanes + Red Playhead -->
+                            <div id="video-timeline-ruler" class="nle-lanes-canvas">
+                                <div id="nle-timecode-ruler" class="nle-timecode-ruler"></div>
+
+                                <div id="nle-captions-track" class="nle-track-lane nle-v3-lane">
+                                    <div id="nle-hook-track-lane" class="nle-hook-lane" style="display: none;">
+                                        <div id="nle-hook-track-bar" class="nle-hook-block">🏷️ Opening Hook</div>
+                                    </div>
+                                    <div id="nle-captions-blocks" class="nle-captions-blocks"></div>
                                 </div>
-                                <div class="field-group">
-                                    <label class="field-label" for="field-cue-duration">Duration (s)</label>
-                                    <input type="number" id="field-cue-duration" class="field-input" step="0.5" min="1">
+
+                                <div id="video-timeline-cues" class="nle-track-lane nle-v2-lane"></div>
+
+                                <div id="nle-video-track" class="nle-track-lane nle-v1-lane"></div>
+
+                                <div class="nle-track-lane nle-a1-lane">
+                                    <canvas id="video-waveform-canvas" class="waveform-canvas"></canvas>
+                                </div>
+
+                                <div id="video-playhead" class="nle-playhead" style="left: 0%;">
+                                    <div class="nle-playhead-cap"></div>
+                                </div>
+                                <div id="nle-range-highlight" class="nle-range-highlight" style="left: 0%; width: 20%;"></div>
+                                <div id="nle-in-marker" class="nle-range-marker nle-in-marker" style="left: 0%;" title="Drag Start (In) line">
+                                    <div class="nle-range-handle in-handle">IN</div>
+                                </div>
+                                <div id="nle-out-marker" class="nle-range-marker nle-out-marker" style="left: 20%;" title="Drag End (Out) line">
+                                    <div class="nle-range-handle out-handle">OUT</div>
                                 </div>
                             </div>
-
-                            <div class="field-group">
-                                <label class="field-label" for="field-cue-layout">Layout Archetype</label>
-                                <select id="field-cue-layout" class="field-select">
-                                    <option value="fullscreen_focus">Fullscreen Focus (Dimmed Background)</option>
-                                    <option value="dock_bottom">Dock Bottom (Lower-Third Banner)</option>
-                                    <option value="dock_top">Dock Top (Upper-Third Banner)</option>
-                                    <option value="pip_bottom_right">Corner PiP (Bottom-Right Card)</option>
-                                    <option value="pip_top_right">Corner PiP (Top-Right Card)</option>
-                                </select>
-                            </div>
-
-                            <div class="field-group">
-                                <label class="field-label" for="field-cue-transition">Transition Animation</label>
-                                <select id="field-cue-transition" class="field-select">
-                                    <option value="fade_in_scale">Fade In &amp; Scale</option>
-                                    <option value="slide_up">Slide Up From Bottom</option>
-                                    <option value="pop_in">Subtle Pop In</option>
-                                </select>
-                            </div>
-
-                            <button type="button" id="btn-open-asset-picker" class="preset-btn" style="width: 100%; margin-top: 8px; background: #0284c7; color: white; padding: 8px 12px; font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px;">
-                                <span>🖼️</span> Choose from Job Infographics
-                            </button>
                         </div>
                     </div>
                 </div>
@@ -1077,8 +1340,9 @@
         </div>
     </div>
 
+    <script src="/kb_graph.js?v=1"></script>
     <script src="/app.js?v=7"></script>
     <script src="/template_studio.js?v=7"></script>
-    <script src="/video_studio.js?v=8"></script>
+    <script src="/video_studio.js?v=10"></script>
 </body>
 </html>

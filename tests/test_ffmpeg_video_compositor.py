@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from services.gateway.main import app
 from services.svc_video.compositor import (
+    _merge_spotlight_windows,
     build_filtergraph_and_command,
     composite_video_with_overlays,
     compute_overlay_coordinates,
@@ -144,4 +145,37 @@ def test_get_available_diagram_assets_api(client: TestClient, tmp_path):
             fake_png.unlink()
         if job_dir.exists():
             job_dir.rmdir()
+
+
+def test_spotlight_pip_left_graphic_and_filtergraph(tmp_path):
+    """Verify Phase 67: full-canvas spotlight PNG, <0.7s window merging, and animated PiP filtergraph."""
+    cue = {
+        "title": "Spotlight Architecture",
+        "archetype": "topology",
+        "layout_archetype": "spotlight_pip_left",
+    }
+    png_16x9, w16, h16 = render_overlay_graphic_image(cue, tmp_path / "sp_16x9.png", canvas_w=1920, canvas_h=1080)
+    assert png_16x9.exists()
+    assert (w16, h16) == (1920, 1080)
+
+    png_9x16, w9, h9 = render_overlay_graphic_image(cue, tmp_path / "sp_9x16.png", canvas_w=1080, canvas_h=1920)
+    assert png_9x16.exists()
+    assert (w9, h9) == (1080, 1920)
+
+    # Continuity merging: gap 0.5s (< 0.7s) merges; gap 1.5s stays separate
+    merged = _merge_spotlight_windows([
+        {"start_time": 1.0, "duration": 3.0, "layout_archetype": "spotlight_pip_left"},
+        {"start_time": 4.5, "duration": 2.0, "layout_archetype": "spotlight_pip_left"},
+        {"start_time": 8.0, "duration": 2.0, "layout_archetype": "spotlight_pip_left"},
+    ])
+    assert merged == [(1.0, 6.5), (8.0, 10.0)]
+
+    recording = {"video_path": str(tmp_path / "mock.mp4")}
+    overlays = [{"title": "Spot 1", "start_time": 1.0, "duration": 3.0, "layout_archetype": "spotlight_pip_left"}]
+    cmd = build_filtergraph_and_command(recording, overlays, [(png_16x9, 1920, 1080)], tmp_path / "out.mp4", aspect_ratio="16:9")
+    cmd_str = " ".join(cmd)
+    assert "eval=frame" in cmd_str
+    assert "[pip_framed]" in cmd_str
+    assert "between(t,1.0,4.0)" in cmd_str
+
 

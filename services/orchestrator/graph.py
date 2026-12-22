@@ -214,14 +214,10 @@ def run_format_with_details(
         transcript = (job.get("source_value") or "").strip()
 
     source_kind = job.get("source_kind", "text")
-    source_val = (job.get("source_value") or "").strip()
-    topic = source_val if source_kind == "topic" else ""
 
     job_options = dict(job.get("options", {}))
     if extra_options:
         job_options.update(extra_options)
-    if topic:
-        job_options["topic"] = topic
     job_options["source_kind"] = source_kind
 
     req_timeout = 180.0 if job_options.get("is_regeneration") else 60.0
@@ -494,6 +490,12 @@ def finish_node(state: JobGraphState) -> Dict[str, Any]:
     job_id = state["job_id"]
     update_job_status(job_id, "complete")
     add_log(job_id, "Job orchestration complete")
+
+    try:
+        from services.kb.indexer import sync_job_to_kb
+        sync_job_to_kb(job_id)
+    except Exception as kb_err:
+        logger.warning(f"Non-blocking KB auto-sync warning for {job_id}: {kb_err}")
 
     # Eagerly synthesize candidate drafts across all templates in the background
     try:
@@ -874,6 +876,12 @@ def execute_finalization_render(
 
     update_job_status(job_id, "complete")
     add_log(job_id, f"Asset finalization complete for {format_type} ({template_id}). Bundle ready: {zip_name}")
+
+    try:
+        from services.kb.indexer import sync_job_to_kb
+        sync_job_to_kb(job_id)
+    except Exception as kb_err:
+        logger.warning(f"Non-blocking KB auto-sync warning after finalize for {job_id}: {kb_err}")
 
     return {
         "job_id": job_id,

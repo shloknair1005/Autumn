@@ -14,8 +14,9 @@ def client():
 
 def test_create_job_with_github_repo_url(client):
     payload = {
-        "source_kind": "topic",
+        "source_kind": "text",
         "source_value": "Microservice Architecture in Go",
+        "video_path": "data/recordings/demo.mp4",
         "github_repo_url": "https://github.com/gin-gonic/gin",
         "options": {
             "formats": ["blog"],

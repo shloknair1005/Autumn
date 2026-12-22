@@ -73,7 +73,10 @@ def render_overlay_graphic_image(
     placement = cue.get("layout_archetype") or cue.get("placement") or "dock_bottom"
 
     # Sizing based on layout placement
-    if placement in ("fullscreen_focus", "fullscreen"):
+    if placement == "spotlight_pip_left":
+        card_w = canvas_w
+        card_h = canvas_h
+    elif placement in ("fullscreen_focus", "fullscreen"):
         card_w = min(1360, int(canvas_w * 0.80))
         card_h = min(720, int(canvas_h * 0.74))
     elif placement in ("dock_bottom", "dock_top"):
@@ -91,9 +94,14 @@ def render_overlay_graphic_image(
     draw = ImageDraw.Draw(img)
 
     # 1. Outer Card Background: Dark slate with electric sky blue border
-    card_bg = (15, 23, 42, 245)        # Slate-900 (96% opacity)
-    card_border = (56, 189, 248, 255)  # Electric Sky Blue
-    draw.rounded_rectangle([2, 2, card_w - 3, card_h - 3], radius=18, fill=card_bg, outline=card_border, width=3)
+    if placement == "spotlight_pip_left":
+        card_bg = (15, 23, 42, 255)        # Full opaque slate backdrop for spotlight mode
+        card_border = (30, 41, 59, 255)
+        draw.rectangle([0, 0, card_w - 1, card_h - 1], fill=card_bg, outline=card_border, width=2)
+    else:
+        card_bg = (15, 23, 42, 245)        # Slate-900 (96% opacity)
+        card_border = (56, 189, 248, 255)  # Electric Sky Blue
+        draw.rounded_rectangle([2, 2, card_w - 3, card_h - 3], radius=18, fill=card_bg, outline=card_border, width=3)
 
     # Check for pre-existing graphic asset
     existing_img_file = _resolve_existing_infographic_file(cue)
@@ -205,6 +213,8 @@ def compute_overlay_coordinates(
     card_h: int,
 ) -> Tuple[int, int]:
     """Compute X, Y offset coordinates for overlay on canvas."""
+    if placement == "spotlight_pip_left":
+        return 0, 0
     if placement in ("fullscreen_focus", "fullscreen"):
         x = (canvas_w - card_w) // 2
         y = (canvas_h - card_h) // 2
@@ -339,6 +349,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return output_path
 
 
+def _merge_spotlight_windows(
+    overlays: List[Dict[str, Any]],
+    gap_threshold: float = 0.7,
+) -> List[Tuple[float, float]]:
+    """Merge consecutive spotlight_pip_left cues separated by < gap_threshold seconds."""
+    windows: List[Tuple[float, float]] = []
+    for cue in overlays:
+        placement = cue.get("layout_archetype") or cue.get("placement") or "dock_bottom"
+        if placement != "spotlight_pip_left":
+            continue
+        start_t = float(cue.get("start_time", 0.0))
+        dur = float(cue.get("duration", 5.0))
+        end_t = start_t + dur
+        if windows and (start_t - windows[-1][1]) < gap_threshold:
+            prev_s, prev_e = windows[-1]
+            windows[-1] = (prev_s, max(prev_e, end_t))
+        else:
+            windows.append((start_t, end_t))
+    return windows
+
+
 def build_filtergraph_and_command(
     recording: Dict[str, Any],
     overlays: List[Dict[str, Any]],
@@ -348,8 +379,18 @@ def build_filtergraph_and_command(
     burn_subtitles: bool = True,
     enable_sfx: bool = True,
     transcript: Optional[List[Dict[str, Any]]] = None,
+    crop: Optional[Dict[str, Any]] = None,
+    pro_config: Optional[Dict[str, Any]] = None,
+    hook_banner_path: Optional[Path] = None,
 ) -> List[str]:
     """Build FFmpeg execution command and filtergraph."""
+    from services.svc_video.pro_reels import (
+        build_studio_sound_filter,
+        generate_pro_pill_ass_subtitles,
+        normalize_pro_config,
+    )
+
+    pro_cfg = normalize_pro_config(pro_config)
     ffmpeg_bin = get_ffmpeg_exe()
     input_video = Path(recording["video_path"])
     if not input_video.is_absolute():
@@ -361,29 +402,89 @@ def build_filtergraph_and_command(
     for png_path, _, _ in overlay_meta:
         cmd.extend(["-loop", "1", "-i", str(png_path)])
 
+    hook_inp_idx: Optional[int] = None
+    if hook_banner_path is not None and Path(hook_banner_path).exists():
+        cmd.extend(["-loop", "1", "-i", str(hook_banner_path)])
+        hook_inp_idx = len(overlay_meta) + 1
+
     # Optional SFX input
     sfx_inp_idx: Optional[int] = None
-    has_audio = bool(recording.get("audio_path")) or True
     if enable_sfx and overlays:
         sfx_path = generate_sfx_pop_wav(TEMP_DIR / "cue_pop.wav")
         cmd.extend(["-i", str(sfx_path)])
-        sfx_inp_idx = len(overlay_meta) + 1
+        sfx_inp_idx = len(overlay_meta) + 1 + (1 if hook_inp_idx is not None else 0)
 
     filter_chains = []
 
+    src_stream = "0:v"
+    if crop and crop.get("is_cropped"):
+        cx = max(0, int(crop.get("x", 0)))
+        cy = max(0, int(crop.get("y", 0)))
+        cw = max(2, int(crop.get("width", 0)) - (int(crop.get("width", 0)) % 2))
+        ch = max(2, int(crop.get("height", 0)) - (int(crop.get("height", 0)) % 2))
+        filter_chains.append(f"[0:v]crop={cw}:{ch}:{cx}:{cy}[src_cropped]")
+        src_stream = "src_cropped"
+
+    if pro_cfg.get("smart_zoom"):
+        z_expr = "1+0.10*sin(min(PI,t/4))"
+        if aspect_ratio == "9:16":
+            filter_chains.append(
+                f"[{src_stream}]scale=w='trunc(1080*({z_expr})/2)*2':h=-2:eval=frame,"
+                f"crop=1080:'min(ih,1920)':(iw-1080)/2:'max(0,(ih-1920)/2)'[src_zoomed]"
+            )
+        else:
+            filter_chains.append(
+                f"[{src_stream}]scale=w='trunc(1920*({z_expr})/2)*2':h=-2:eval=frame,"
+                f"crop=1920:'min(ih,1080)':(iw-1920)/2:'max(0,(ih-1080)/2)'[src_zoomed]"
+            )
+        src_stream = "src_zoomed"
+
+    is_dynamic_split = bool(pro_cfg.get("dynamic_split_50_50")) and aspect_ratio == "9:16"
+    spotlight_windows = _merge_spotlight_windows(overlays, gap_threshold=0.7)
+
     if aspect_ratio == "9:16":
         canvas_w, canvas_h = 1080, 1920
-        filter_chains.append(
-            "[0:v]split=2[main][bg];"
-            "[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=25:5,eq=brightness=-0.18[bgblur];"
-            "[main]scale=1080:-2[fg];"
-            "[bgblur][fg]overlay=(W-w)/2:(H-h)/2[base0]"
-        )
-        base_label = "base0"
+        if is_dynamic_split:
+            # Full-screen edge-to-edge screen recording by default; top/bottom 50/50 split when infographics are active
+            if spotlight_windows:
+                filter_chains.append(f"[{src_stream}]split=2[src_full][src_top_raw]")
+                filter_chains.append(
+                    "[src_full]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[base0]"
+                )
+                filter_chains.append(
+                    "[src_top_raw]scale=1080:960:force_original_aspect_ratio=increase,crop=1080:960[split_top]"
+                )
+                enable_terms = [f"between(t,{ws},{we})" for ws, we in spotlight_windows]
+                split_enable = "+".join(enable_terms)
+                filter_chains.append("color=c=#0F172A:s=1080x960[split_bot_bg]")
+                filter_chains.append(
+                    f"[base0][split_top]overlay=0:0:enable='{split_enable}'[split_step1]"
+                )
+                filter_chains.append(
+                    f"[split_step1][split_bot_bg]overlay=0:960:enable='{split_enable}'[base_split]"
+                )
+                base_label = "base_split"
+            else:
+                filter_chains.append(
+                    f"[{src_stream}]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[base0]"
+                )
+                base_label = "base0"
+        else:
+            filter_chains.append(
+                f"[{src_stream}]split=2[main][bg];"
+                "[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=25:5,eq=brightness=-0.18[bgblur];"
+                "[main]scale=1080:-2[fg];"
+                "[bgblur][fg]overlay=(W-w)/2:(H-h)/2[base0]"
+            )
+            base_label = "base0"
     else:
         canvas_w, canvas_h = 1920, 1080
-        filter_chains.append("[0:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(1920-iw)/2:(1080-ih)/2[base0]")
+        filter_chains.append(f"[{src_stream}]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(1920-iw)/2:(1080-ih)/2[base0]")
         base_label = "base0"
+
+    if spotlight_windows and not is_dynamic_split:
+        filter_chains.append(f"[{base_label}]split=2[bg_base][pip_src]")
+        base_label = "bg_base"
 
     # Sequentially composite each timed overlay
     for idx, (cue, (_, card_w, card_h)) in enumerate(zip(overlays, overlay_meta)):
@@ -393,10 +494,14 @@ def build_filtergraph_and_command(
         end_t = start_t + dur
         placement = cue.get("layout_archetype") or cue.get("placement") or "dock_bottom"
 
-        x, y = compute_overlay_coordinates(placement, canvas_w, canvas_h, card_w, card_h)
+        if is_dynamic_split:
+            x = max(0, (1080 - card_w) // 2)
+            y = 960 + max(0, (960 - card_h) // 2)
+        else:
+            x, y = compute_overlay_coordinates(placement, canvas_w, canvas_h, card_w, card_h)
 
-        fade_in_d = 0.4
-        fade_out_d = 0.4
+        fade_in_d = 0.25 if is_dynamic_split else (0.35 if placement == "spotlight_pip_left" else 0.4)
+        fade_out_d = 0.25 if is_dynamic_split else (0.35 if placement == "spotlight_pip_left" else 0.4)
         fade_out_st = max(start_t, end_t - fade_out_d)
 
         fade_label = f"ov_fade{idx}"
@@ -411,11 +516,63 @@ def build_filtergraph_and_command(
         )
         base_label = next_base_label
 
+    # Overlay animated bottom-left video PiP over spotlight infographics (classic mode)
+    if spotlight_windows and not is_dynamic_split:
+        trans_d = 0.35
+        pip_w = int(canvas_w * 0.25) - (int(canvas_w * 0.25) % 2)
+        pip_h = int(canvas_h * 0.25) - (int(canvas_h * 0.25) % 2)
+        margin_x = int(canvas_w * 0.03)
+        margin_y = 430 if aspect_ratio == "9:16" else int(canvas_h * 0.04)
+        pip_x = margin_x
+        pip_y = max(0, canvas_h - pip_h - margin_y)
+
+        p_terms = []
+        enable_terms = []
+        for ws, we in spotlight_windows:
+            p_terms.append(f"min(min(1\\,max(0\\,(t-{ws})/{trans_d}))\\,min(1\\,max(0\\,({we}-t)/{trans_d})))")
+            enable_terms.append(f"between(t,{ws},{we})")
+        p_expr = "+".join(p_terms)
+        enable_expr = "+".join(enable_terms)
+
+        w_expr = f"trunc(({canvas_w}-({canvas_w}-{pip_w})*({p_expr}))/2)*2"
+        h_expr = f"trunc(({canvas_h}-({canvas_h}-{pip_h})*({p_expr}))/2)*2"
+        x_expr = f"{pip_x}*({p_expr})"
+        y_expr = f"{pip_y}*({p_expr})"
+
+        filter_chains.append(
+            f"[pip_src]scale=w='{w_expr}':h='{h_expr}':eval=frame,"
+            f"drawbox=x=0:y=0:w=iw:h=ih:color=0x38BDF8@0.9:t=4[pip_framed]"
+        )
+        filter_chains.append(
+            f"[{base_label}][pip_framed]overlay=x='{x_expr}':y='{y_expr}':enable='{enable_expr}'[base_pip]"
+        )
+        base_label = "base_pip"
+
+    # Opening Hook Banner overlay
+    if hook_inp_idx is not None:
+        hook_dur = float(pro_cfg.get("hook_duration_sec") or 2.5)
+        hook_fade_st = max(0.2, hook_dur - 0.25)
+        filter_chains.append(
+            f"[{hook_inp_idx}:v]format=rgba,fade=t=out:st={hook_fade_st}:d=0.25:alpha=1[hook_fade]"
+        )
+        filter_chains.append(
+            f"[{base_label}][hook_fade]overlay=0:0:enable='between(t,0,{hook_dur})'[base_hook]"
+        )
+        base_label = "base_hook"
+
     # Burn kinetic ASS subtitles if enabled and transcript present
     if burn_subtitles and transcript:
         job_id = overlays[0].get("job_id") if overlays else "clip"
         ass_path = TEMP_DIR / f"{job_id}_subs_{aspect_ratio.replace(':', 'x')}.ass"
-        generated_ass = generate_kinetic_ass_subtitles(transcript, ass_path, aspect_ratio=aspect_ratio)
+        if pro_cfg.get("caption_style") == "pro_pill":
+            generated_ass = generate_pro_pill_ass_subtitles(
+                transcript,
+                ass_path,
+                aspect_ratio=aspect_ratio,
+                accent_color=pro_cfg.get("accent_color", "#EA4300"),
+            )
+        else:
+            generated_ass = generate_kinetic_ass_subtitles(transcript, ass_path, aspect_ratio=aspect_ratio)
         if generated_ass and generated_ass.exists():
             safe_ass = str(generated_ass.resolve()).replace("\\", "/").replace(":", "\\:")
             next_base_label = "base_sub"
@@ -442,6 +599,14 @@ def build_filtergraph_and_command(
             logger.warning(f"Failed to assemble SFX audio mix: {e}")
             audio_map = "0:a?"
 
+    if pro_cfg.get("studio_sound"):
+        studio_chain = build_studio_sound_filter()
+        if audio_map == "[aout]":
+            filter_chains.append(f"[aout]{studio_chain}[aout_studio]")
+        else:
+            filter_chains.append(f"[0:a]{studio_chain}[aout_studio]")
+        audio_map = "[aout_studio]"
+
     full_filter = ";".join(filter_chains)
 
     cmd.extend([
@@ -460,6 +625,84 @@ def build_filtergraph_and_command(
     ])
 
     return cmd
+
+
+def splice_keep_segments_ffmpeg(
+    input_path: Path,
+    output_path: Path,
+    keep_segments: List[Dict[str, Any]],
+    crossfade_sec: float = 0.04,
+) -> Path:
+    """Splice keep_segments from input_path into output_path with ~40ms audio crossfades."""
+    if not keep_segments:
+        raise ValueError("keep_segments cannot be empty")
+
+    ffmpeg_bin = get_ffmpeg_exe()
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.unlink(missing_ok=True)
+
+    if len(keep_segments) == 1:
+        seg = keep_segments[0]
+        cmd = [
+            ffmpeg_bin,
+            "-y",
+            "-ss", str(float(seg["start"])),
+            "-to", str(float(seg["end"])),
+            "-i", str(input_path),
+            "-c:v", "libx264",
+            "-preset", "fast",
+            "-crf", "18",
+            "-pix_fmt", "yuv420p",
+            "-c:a", "aac",
+            "-b:a", "192k",
+            str(output_path),
+        ]
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if res.returncode != 0:
+            raise RuntimeError(f"FFmpeg single-segment trim failed: {res.stderr[-400:]}")
+        return output_path
+
+    min_seg_dur = min(max(0.05, float(s["end"]) - float(s["start"])) for s in keep_segments)
+    cf = round(min(float(crossfade_sec), min_seg_dur * 0.4), 4)
+    cf = max(0.01, cf)
+
+    filter_parts: List[str] = []
+    v_labels: List[str] = []
+    for idx, seg in enumerate(keep_segments):
+        st = float(seg["start"])
+        en = float(seg["end"])
+        filter_parts.append(f"[0:v]trim=start={st}:end={en},setpts=PTS-STARTPTS[v{idx}]")
+        filter_parts.append(f"[0:a]atrim=start={st}:end={en},asetpts=PTS-STARTPTS[a{idx}]")
+        v_labels.append(f"[v{idx}]")
+
+    n = len(keep_segments)
+    filter_parts.append(f"{''.join(v_labels)}concat=n={n}:v=1:a=0[vout]")
+
+    prev_a = "[a0]"
+    for idx in range(1, n):
+        out_a = "[aout]" if idx == n - 1 else f"[amix{idx}]"
+        filter_parts.append(f"{prev_a}[a{idx}]acrossfade=d={cf}:c1=tri:c2=tri{out_a}")
+        prev_a = out_a
+
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-i", str(input_path),
+        "-filter_complex", ";".join(filter_parts),
+        "-map", "[vout]",
+        "-map", "[aout]",
+        "-c:v", "libx264",
+        "-preset", "fast",
+        "-crf", "18",
+        "-pix_fmt", "yuv420p",
+        "-c:a", "aac",
+        "-b:a", "192k",
+        str(output_path),
+    ]
+    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"FFmpeg crossfade splice failed: {res.stderr[-500:]}")
+    return output_path
 
 
 def composite_video_with_overlays(
@@ -486,6 +729,36 @@ def composite_video_with_overlays(
         except Exception:
             pass
 
+    from services.svc_video.silence_cleaner import (
+        build_cleaned_transcript,
+        get_job_cleanup,
+        remap_overlay_cues,
+    )
+    cleanup_data = get_job_cleanup(job_id)
+    cleanup_cfg = cleanup_data.get("cleanup_config") or {}
+    cleanup_plan = cleanup_data.get("cleanup_plan") or {}
+    keep_segments = cleanup_plan.get("keep_segments") or []
+    cut_segments = cleanup_plan.get("cut_segments") or []
+
+    temp_cleaned_path: Optional[Path] = None
+    effective_recording = dict(recording)
+    if cleanup_cfg.get("enabled") and keep_segments and cut_segments:
+        orig_vid = Path(recording["video_path"])
+        if not orig_vid.is_absolute():
+            orig_vid = ROOT_DIR / orig_vid
+        if orig_vid.exists():
+            temp_cleaned_path = TEMP_DIR / f"{job_id}_cleaned.mp4"
+            splice_keep_segments_ffmpeg(orig_vid, temp_cleaned_path, keep_segments, crossfade_sec=0.04)
+            effective_recording["video_path"] = str(temp_cleaned_path)
+            if cleanup_plan.get("cleaned_duration_sec"):
+                effective_recording["duration"] = cleanup_plan["cleaned_duration_sec"]
+            overlays = remap_overlay_cues(overlays, keep_segments)
+            cleaned_segs = (cleanup_data.get("cleaned_transcript") or {}).get("segments")
+            if cleaned_segs is not None:
+                transcript = cleaned_segs
+            elif transcript:
+                transcript = build_cleaned_transcript(transcript, keep_segments, cut_segments)["segments"]
+
     safe_ratio = "16x9" if aspect_ratio == "16:9" else "9x16"
     output_filename = f"autumn_{job_id[:8]}_{safe_ratio}.mp4"
     output_path = OUTPUT_DIR / output_filename
@@ -494,31 +767,61 @@ def composite_video_with_overlays(
     canvas_w = 1080 if aspect_ratio == "9:16" else 1920
     canvas_h = 1920 if aspect_ratio == "9:16" else 1080
 
+    from services.svc_video.pro_reels import get_job_pro_config, render_hook_banner_png
+    pro_config = get_job_pro_config(job_id)
+    is_dynamic_split = bool(pro_config.get("dynamic_split_50_50")) and aspect_ratio == "9:16"
+    card_canvas_h = 960 if is_dynamic_split else canvas_h
+
+    hook_banner_path: Optional[Path] = None
+    if pro_config.get("hook_enabled") and (pro_config.get("hook_top") or pro_config.get("hook_bottom")):
+        hook_banner_path = render_hook_banner_png(
+            hook_top=pro_config.get("hook_top", ""),
+            hook_bottom=pro_config.get("hook_bottom", ""),
+            output_path=TEMP_DIR / f"{job_id}_hook.png",
+            canvas_w=canvas_w,
+            canvas_h=canvas_h,
+            accent_color=pro_config.get("accent_color", "#EA4300"),
+        )
+
     # 1. Render overlay transparent PNGs
     overlay_meta: List[Tuple[Path, int, int]] = []
     for idx, cue in enumerate(overlays):
         png_path = TEMP_DIR / f"{job_id}_ov_{idx}.png"
-        meta = render_overlay_graphic_image(cue, png_path, canvas_w, canvas_h)
+        meta = render_overlay_graphic_image(cue, png_path, canvas_w, card_canvas_h)
         overlay_meta.append(meta)
 
     # 2. Build FFmpeg command and execute
-    cmd = build_filtergraph_and_command(
-        recording=recording,
-        overlays=overlays,
-        overlay_meta=overlay_meta,
-        output_video_path=output_path,
-        aspect_ratio=aspect_ratio,
-        burn_subtitles=burn_subtitles,
-        enable_sfx=enable_sfx,
-        transcript=transcript,
+    from services.svc_video.crop_detector import get_job_crop
+    crop_box = get_job_crop(
+        job_id,
+        default_w=int(effective_recording.get("width") or 1920),
+        default_h=int(effective_recording.get("height") or 1080),
     )
 
-    logger.info(f"Running FFmpeg video composite for job {job_id} ({aspect_ratio})...")
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        cmd = build_filtergraph_and_command(
+            recording=effective_recording,
+            overlays=overlays,
+            overlay_meta=overlay_meta,
+            output_video_path=output_path,
+            aspect_ratio=aspect_ratio,
+            burn_subtitles=burn_subtitles,
+            enable_sfx=enable_sfx,
+            transcript=transcript,
+            crop=crop_box,
+            pro_config=pro_config,
+            hook_banner_path=hook_banner_path,
+        )
 
-    if res.returncode != 0:
-        logger.error(f"FFmpeg composite failed: {res.stderr}")
-        raise RuntimeError(f"FFmpeg execution failed: {res.stderr[-500:]}")
+        logger.info(f"Running FFmpeg video composite for job {job_id} ({aspect_ratio})...")
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
-    logger.info(f"Successfully composited video: {output_path}")
-    return output_path
+        if res.returncode != 0:
+            logger.error(f"FFmpeg composite failed: {res.stderr}")
+            raise RuntimeError(f"FFmpeg execution failed: {res.stderr[-500:]}")
+
+        logger.info(f"Successfully composited video: {output_path}")
+        return output_path
+    finally:
+        if temp_cleaned_path is not None:
+            temp_cleaned_path.unlink(missing_ok=True)

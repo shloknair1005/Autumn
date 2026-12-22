@@ -28,8 +28,10 @@ MAX_UPLOAD_BYTES = 200 * 1024 * 1024  # 200 MB
 
 
 class CreateJobRequest(BaseModel):
-    source_kind: str = Field(..., description="text | file | video | topic | document")
-    source_value: str = Field(..., description="Input text, file path, or topic name")
+    source_kind: str = Field(..., description="text | file | document")
+    source_value: str = Field(..., description="Input text or document file path")
+    video_path: Optional[str] = Field(default=None, description="Required video recording path serving as proof-of-work evidence")
+    human_attested: bool = Field(default=False, description="Explicit human attestation for 0.50-0.79 medium-confidence flags")
     target_channels: Optional[List[str]] = Field(default=None, description="Optional target channels for carousels: instagram, linkedin, x, facebook")
     preset_id: Optional[str] = Field(default=None, description="Optional preset ID used for configuration")
     focus_hashtags: Optional[Union[List[str], str]] = Field(default=None, description="Optional hashtags indicating which aspects of the topic/document to emphasize")
@@ -56,13 +58,49 @@ async def api_create_job(payload: CreateJobRequest, background_tasks: Background
             detail="source_value must not be empty",
         )
 
-    if payload.source_kind not in ["text", "file", "video", "topic", "document"]:
+    if payload.source_kind == "topic":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Topic input mode has been removed. Please provide text/document and video evidence.",
+        )
+
+    if payload.source_kind not in ["text", "file", "video", "document"]:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Unsupported source_kind: '{payload.source_kind}'",
         )
 
     opts = payload.options or {}
+    evidence_video = (payload.video_path or opts.get("video_path") or opts.get("evidence_video_path") or "").strip()
+    has_transcript_or_doc = payload.source_kind in ["text", "file", "document"] and bool(source_value)
+    if not has_transcript_or_doc or not evidence_video:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Proof-of-work guardrail: both a transcript/document and a video are required to generate content.",
+        )
+    opts["evidence_video_path"] = evidence_video
+    opts["evidence_verified"] = True
+
+    from services.ingestion.ai_detector import evaluate_proof_of_work_authenticity
+    doc_p = Path(source_value) if payload.source_kind in ["file", "document"] else None
+    vid_p = Path(evidence_video)
+    report = evaluate_proof_of_work_authenticity(
+        text="" if doc_p else source_value,
+        doc_path=doc_p,
+        video_path=vid_p,
+        human_attested=bool(payload.human_attested),
+    )
+    if report["is_blocked"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "message": f"AI-generated proof of work detected: {'; '.join(report['reasons']) or 'flagged by authenticity guardrail'}",
+                "code": "AI_GENERATED_CONTENT_DETECTED",
+                "allow_override": report["allow_override"],
+                "authenticity_report": report,
+            },
+        )
+    opts["authenticity_report"] = report
 
     if payload.github_repo_url:
         opts["github_repo_url"] = payload.github_repo_url.strip()
@@ -122,31 +160,10 @@ async def api_create_job(payload: CreateJobRequest, background_tasks: Background
     return job
 
 
-@router.post("/api/jobs/upload", status_code=status.HTTP_201_CREATED)
-async def api_upload_job(
-    background_tasks: BackgroundTasks,
-    file: UploadFile = File(...),
-    formats: Optional[str] = Form(None),
-    blog_template: Optional[str] = Form("classic"),
-    carousel_template: Optional[str] = Form("classic"),
-    target_channels: Optional[str] = Form(None),
-    include_infographics: Optional[str] = Form("true"),
-    infographic_count: Optional[str] = Form("auto"),
-    one_pager_archetype: Optional[str] = Form("auto"),
-    preset_id: Optional[str] = Form(None),
-    focus_hashtags: Optional[str] = Form(None),
-    github_repo_url: Optional[str] = Form(None),
-):
-    """Upload audio, video, or transcript file and create a job."""
-    job_id = uuid.uuid4().hex
-    job_upload_dir = UPLOADS_DIR / job_id
-    job_upload_dir.mkdir(parents=True, exist_ok=True)
-
-    dest_file = job_upload_dir / file.filename
+async def _save_upload_validated(upload: UploadFile, dest_file: Path) -> int:
     bytes_read = 0
-
     with open(dest_file, "wb") as buffer:
-        while chunk := await file.read(1024 * 1024):
+        while chunk := await upload.read(1024 * 1024):
             bytes_read += len(chunk)
             if bytes_read > MAX_UPLOAD_BYTES:
                 buffer.close()
@@ -163,16 +180,94 @@ async def api_upload_job(
             dest_file.unlink()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Uploaded file is empty",
+            detail=f"Uploaded file '{upload.filename}' is empty",
+        )
+    return bytes_read
+
+
+@router.post("/api/jobs/upload", status_code=status.HTTP_201_CREATED)
+async def api_upload_job(
+    background_tasks: BackgroundTasks,
+    video_file: Optional[UploadFile] = File(None),
+    document_file: Optional[UploadFile] = File(None),
+    file: Optional[UploadFile] = File(None),
+    transcript_text: Optional[str] = Form(None),
+    formats: Optional[str] = Form(None),
+    blog_template: Optional[str] = Form("classic"),
+    carousel_template: Optional[str] = Form("classic"),
+    target_channels: Optional[str] = Form(None),
+    include_infographics: Optional[str] = Form("true"),
+    infographic_count: Optional[str] = Form("auto"),
+    one_pager_archetype: Optional[str] = Form("auto"),
+    preset_id: Optional[str] = Form(None),
+    focus_hashtags: Optional[str] = Form(None),
+    github_repo_url: Optional[str] = Form(None),
+    human_attested: Optional[str] = Form("false"),
+):
+    """Upload mandatory proof-of-work evidence (transcript/document AND video) and create a job."""
+    video_exts = {".mp4", ".mov", ".webm", ".mkv"}
+    doc_exts = {".pdf", ".docx", ".doc", ".txt", ".md", ".markdown", ".srt", ".vtt"}
+
+    resolved_video = video_file
+    resolved_doc = document_file
+    if file is not None:
+        f_ext = Path(file.filename or "").suffix.lower()
+        if f_ext in video_exts and resolved_video is None:
+            resolved_video = file
+        elif f_ext in doc_exts and resolved_doc is None:
+            resolved_doc = file
+
+    clean_transcript = (transcript_text or "").strip()
+    if resolved_video is None or (resolved_doc is None and not clean_transcript):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Proof-of-work guardrail: both a transcript/document and a video are required to generate content.",
         )
 
-    ext = dest_file.suffix.lower()
-    if ext in [".mp4", ".mov", ".wav", ".mp3"]:
-        source_kind = "video"
-    elif ext in [".pdf", ".docx", ".doc", ".txt", ".md", ".markdown"]:
+    v_ext = Path(resolved_video.filename or "").suffix.lower()
+    if v_ext not in video_exts:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Video evidence must be a .mp4, .mov, .webm, or .mkv file.",
+        )
+
+    job_id = uuid.uuid4().hex
+    job_upload_dir = UPLOADS_DIR / job_id
+    job_upload_dir.mkdir(parents=True, exist_ok=True)
+
+    video_dest = job_upload_dir / Path(resolved_video.filename or "evidence_video.mp4").name
+    await _save_upload_validated(resolved_video, video_dest)
+
+    if resolved_doc is not None:
+        doc_dest = job_upload_dir / Path(resolved_doc.filename or "evidence_doc.txt").name
+        await _save_upload_validated(resolved_doc, doc_dest)
         source_kind = "document"
+        source_value = str(doc_dest.resolve())
+        doc_path_for_check = doc_dest
     else:
-        source_kind = "file"
+        source_kind = "text"
+        source_value = clean_transcript
+        doc_path_for_check = None
+
+    from services.ingestion.ai_detector import evaluate_proof_of_work_authenticity
+    is_attested = str(human_attested or "false").lower() in ["true", "1", "yes"]
+    report = evaluate_proof_of_work_authenticity(
+        text=clean_transcript,
+        doc_path=doc_path_for_check,
+        video_path=video_dest,
+        human_attested=is_attested,
+    )
+    if report["is_blocked"]:
+        shutil.rmtree(job_upload_dir, ignore_errors=True)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "message": f"AI-generated proof of work detected: {'; '.join(report['reasons']) or 'flagged by authenticity guardrail'}",
+                "code": "AI_GENERATED_CONTENT_DETECTED",
+                "allow_override": report["allow_override"],
+                "authenticity_report": report,
+            },
+        )
 
     parsed_formats = ["blog", "carousel", "video"]
     if formats:
@@ -203,6 +298,9 @@ async def api_upload_job(
         "include_infographics": inc_infog,
         "infographic_count": (infographic_count or "auto").strip(),
         "one_pager_archetype": (one_pager_archetype or "auto").strip(),
+        "evidence_video_path": str(video_dest.resolve()),
+        "evidence_verified": True,
+        "authenticity_report": report,
     }
 
     if preset_id:
@@ -221,10 +319,20 @@ async def api_upload_job(
 
     job = create_job(
         source_kind=source_kind,
-        source_value=str(dest_file.resolve()),
+        source_value=source_value,
         options=opts,
         job_id=job_id,
     )
+
+    try:
+        from shared.queries_video import save_video_recording
+        save_video_recording(
+            job_id=job_id,
+            filename=video_dest.name,
+            video_path=str(video_dest.resolve()),
+        )
+    except Exception:
+        pass
 
     background_tasks.add_task(_trigger_orchestrator, job["id"])
     return job

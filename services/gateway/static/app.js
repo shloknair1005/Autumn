@@ -3,8 +3,10 @@
 document.addEventListener("DOMContentLoaded", () => {
     const jobForm = document.getElementById("job-form");
     const sourceText = document.getElementById("source-text");
-    const sourceFile = document.getElementById("source-file");
-    const sourceTopic = document.getElementById("source-topic");
+    const sourceDocFile = document.getElementById("source-doc-file");
+    const sourceVideoFile = document.getElementById("source-video-file");
+    const startBtn = document.getElementById("start-btn");
+    const evidenceBanner = document.getElementById("evidence-guardrail-banner");
     const blogTemplateSelect = document.getElementById("blog-template-select");
     const carouselTemplateSelect = document.getElementById("carousel-template-select");
     const onePagerArchetypeGroup = document.getElementById("one-pager-archetype-group");
@@ -1077,7 +1079,10 @@ document.addEventListener("DOMContentLoaded", () => {
                                     <h3>${escapeHtml(item.title || item.format.toUpperCase())}</h3>
                                     <p class="subtitle">Format: ${item.format} | Template: ${item.template}</p>
                                 </div>
-                                <button type="button" class="edit-content-btn btn-regen-format" data-job-id="${jobId}" data-format="${escapeHtml(item.format)}">✨ Refine ${escapeHtml(formatLabel)}</button>
+                                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                    ${item.format === "video" ? `<button type="button" id="btn-open-in-video-studio" class="edit-content-btn btn-open-video-studio" data-job-id="${jobId}" style="background: #0284c7; color: #fff;">🎬 Open in Video Studio</button>` : ""}
+                                    <button type="button" class="edit-content-btn btn-regen-format" data-job-id="${jobId}" data-format="${escapeHtml(item.format)}">✨ Refine ${escapeHtml(formatLabel)}</button>
+                                </div>
                             </div>
                             ${previewImageHtml}
                             ${previewContent ? `<div class="result-content-preview">${escapeHtml(previewContent)}</div>` : ""}
@@ -1086,6 +1091,18 @@ document.addEventListener("DOMContentLoaded", () => {
                     `);
                 }
                 resultBody.innerHTML = htmlParts.join("");
+            resultBody.querySelectorAll(".btn-open-video-studio").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const targetJobId = btn.getAttribute("data-job-id");
+                    const navVideoStudio = document.getElementById("nav-video-studio");
+                    if (navVideoStudio) navVideoStudio.click();
+                    const jobSelect = document.getElementById("video-job-select");
+                    if (jobSelect && targetJobId) {
+                        jobSelect.value = targetJobId;
+                        jobSelect.dispatchEvent(new Event("change"));
+                    }
+                });
+            });
             }
 
             resultTitle.textContent = `Job Content: ${jobId.substring(0, 8)}`;
@@ -2177,9 +2194,44 @@ document.addEventListener("DOMContentLoaded", () => {
         btnClearFocusHashtags.addEventListener("click", clearFocusHashtags);
     }
 
+    function updateEvidenceGuardrailState() {
+        const hasTranscript = Boolean((sourceText?.value || "").trim()) || Boolean(sourceDocFile?.files?.length);
+        const hasVideo = Boolean(sourceVideoFile?.files?.length);
+        const isValid = hasTranscript && hasVideo;
+
+        if (startBtn) startBtn.disabled = !isValid;
+        if (evidenceBanner) {
+            if (isValid) {
+                evidenceBanner.style.borderColor = "rgba(16, 185, 129, 0.5)";
+                evidenceBanner.style.background = "rgba(5, 150, 105, 0.14)";
+                evidenceBanner.style.color = "#6ee7b7";
+                evidenceBanner.innerHTML = "✅ Proof-of-Work Verified: Transcript/Document and Video Recording are both attached.";
+            } else {
+                const missing = [];
+                if (!hasTranscript) missing.push("Transcript / Document");
+                if (!hasVideo) missing.push("Video Recording");
+                evidenceBanner.style.borderColor = "rgba(245, 158, 11, 0.45)";
+                evidenceBanner.style.background = "rgba(217, 119, 6, 0.12)";
+                evidenceBanner.style.color = "#fde68a";
+                evidenceBanner.innerHTML = `⚠️ Proof-of-Work Required: Missing <strong>${missing.join(" and ")}</strong>. You cannot generate anything until both are provided.`;
+            }
+        }
+        return isValid;
+    }
+
+    if (sourceText) sourceText.addEventListener("input", updateEvidenceGuardrailState);
+    if (sourceDocFile) sourceDocFile.addEventListener("change", updateEvidenceGuardrailState);
+    if (sourceVideoFile) sourceVideoFile.addEventListener("change", updateEvidenceGuardrailState);
+    updateEvidenceGuardrailState();
+
     // Submit new job
     jobForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+
+        if (!updateEvidenceGuardrailState()) {
+            alert("Proof-of-work guardrail: please provide BOTH a transcript/document and a video recording.");
+            return;
+        }
 
         const checkedFormats = Array.from(
             document.querySelectorAll('input[name="format"]:checked')
@@ -2203,88 +2255,26 @@ document.addEventListener("DOMContentLoaded", () => {
         const includeInfographics = includeInfogToggle ? includeInfogToggle.checked : true;
         const focusHashtags = getSubmittedFocusHashtags();
 
-        if (activeTab === "tab-text") {
-            const textVal = sourceText.value.trim();
-            if (!textVal) {
-                alert("Please enter text content.");
-                return;
-            }
-            await submitJsonJob("text", textVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels, focusHashtags);
-        } else if (activeTab === "tab-topic") {
-            const topicVal = sourceTopic.value.trim();
-            if (!topicVal) {
-                alert("Please enter a topic.");
-                return;
-            }
-            await submitJsonJob("topic", topicVal, checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels, focusHashtags);
-        } else if (activeTab === "tab-file") {
-            if (!sourceFile.files || sourceFile.files.length === 0) {
-                alert("Please select a file to upload.");
-                return;
-            }
-            await submitFileJob(sourceFile.files[0], checkedFormats, selectedBlogTemplate, selectedCarouselTemplate, selectedImageMethod, includeInfographics, targetChannels, focusHashtags);
-        }
+        await submitEvidenceJob(
+            sourceVideoFile.files[0],
+            sourceDocFile?.files?.[0] || null,
+            (sourceText?.value || "").trim(),
+            checkedFormats,
+            selectedBlogTemplate,
+            selectedCarouselTemplate,
+            selectedImageMethod,
+            includeInfographics,
+            targetChannels,
+            focusHashtags
+        );
     });
 
-    async function submitJsonJob(kind, val, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels, focusHashtags = []) {
-        const channels = (targetChannels && targetChannels.length > 0) ? targetChannels : ["instagram", "linkedin"];
-        const payload = {
-            source_kind: kind,
-            source_value: val,
-            target_channels: channels,
-            options: {
-                formats: formats,
-                templates: {
-                    blog: blogTemplate,
-                    carousel: carouselTemplate,
-                    video: videoTemplateSelect?.value || "explainer"
-                },
-                target_channels: channels,
-                image_method: imageMethod || "code_rendered",
-                include_infographics: includeInfographics !== false,
-                infographic_count: document.getElementById("infographic-count-select")?.value || "auto",
-                one_pager_archetype: onePagerArchetypeSelect?.value || "auto"
-            }
-        };
-        const ghInput = document.getElementById("input-github-repo");
-        const ghUrl = ghInput?.value?.trim() || "";
-        if (ghUrl) {
-            payload.github_repo_url = ghUrl;
-            payload.options.github_repo_url = ghUrl;
-        }
-
-        if (focusHashtags && focusHashtags.length > 0) {
-            payload.focus_hashtags = focusHashtags;
-        }
-        if (window._activePresetId) {
-            payload.preset_id = window._activePresetId;
-        }
-
-        try {
-            const res = await fetch("/api/jobs", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
-            });
-
-            if (res.ok) {
-                if (kind === "text") sourceText.value = "";
-                if (kind === "topic") sourceTopic.value = "";
-                clearFocusHashtags();
-                await loadJobs();
-            } else {
-                const errData = await res.json().catch(() => ({}));
-                alert(`Error creating job: ${errData.detail || res.statusText}`);
-            }
-        } catch (err) {
-            alert("Network error creating job.");
-        }
-    }
-
-    async function submitFileJob(file, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels, focusHashtags = []) {
+    async function submitEvidenceJob(videoFile, docFile, transcriptText, formats, blogTemplate, carouselTemplate, imageMethod, includeInfographics, targetChannels, focusHashtags = []) {
         const channels = (targetChannels && targetChannels.length > 0) ? targetChannels : ["instagram", "linkedin"];
         const formData = new FormData();
-        formData.append("file", file);
+        formData.append("video_file", videoFile);
+        if (docFile) formData.append("document_file", docFile);
+        if (transcriptText) formData.append("transcript_text", transcriptText);
         formData.append("formats", JSON.stringify(formats));
         formData.append("blog_template", blogTemplate);
         formData.append("carousel_template", carouselTemplate);
@@ -2302,9 +2292,15 @@ document.addEventListener("DOMContentLoaded", () => {
         if (focusHashtags && focusHashtags.length > 0) {
             formData.append("focus_hashtags", JSON.stringify(focusHashtags));
         }
+        const attestCb = document.getElementById("human-attestation-checkbox");
+        formData.append("human_attested", attestCb && attestCb.checked ? "true" : "false");
         if (window._activePresetId) {
             formData.append("preset_id", window._activePresetId);
         }
+
+        const authBanner = document.getElementById("authenticity-error-banner");
+        const attestContainer = document.getElementById("human-attestation-container");
+        if (authBanner) authBanner.style.display = "none";
 
         try {
             const res = await fetch("/api/jobs/upload", {
@@ -2313,15 +2309,38 @@ document.addEventListener("DOMContentLoaded", () => {
             });
 
             if (res.ok) {
-                sourceFile.value = "";
+                if (sourceText) sourceText.value = "";
+                if (sourceDocFile) sourceDocFile.value = "";
+                if (sourceVideoFile) sourceVideoFile.value = "";
+                if (attestCb) attestCb.checked = false;
+                if (attestContainer) attestContainer.style.display = "none";
                 clearFocusHashtags();
+                updateEvidenceGuardrailState();
                 await loadJobs();
             } else {
                 const errData = await res.json().catch(() => ({}));
-                alert(`Error uploading file: ${errData.detail || res.statusText}`);
+                const detail = errData.detail;
+                if (detail && typeof detail === "object") {
+                    if (authBanner) {
+                        authBanner.style.display = "block";
+                        authBanner.textContent = detail.message || "Submission blocked by authenticity guardrail.";
+                    }
+                    if (attestContainer) {
+                        attestContainer.style.display = detail.allow_override ? "block" : "none";
+                    }
+                } else {
+                    if (authBanner) {
+                        authBanner.style.display = "block";
+                        authBanner.textContent = detail || res.statusText || "Error creating job.";
+                    }
+                    if (attestContainer) attestContainer.style.display = "none";
+                }
             }
         } catch (err) {
-            alert("Network error uploading file.");
+            if (authBanner) {
+                authBanner.style.display = "block";
+                authBanner.textContent = "Network error creating job.";
+            }
         }
     }
 
@@ -2331,6 +2350,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const navVideoStudio = document.getElementById("nav-video-studio");
     const navHistory = document.getElementById("nav-history");
     const navStudio = document.getElementById("nav-studio");
+    const navKb = document.getElementById("nav-kb");
     const navSchedule = document.getElementById("nav-schedule");
     const navSettings = document.getElementById("nav-settings");
     const newJobSection = document.getElementById("new-job-section");
@@ -2338,6 +2358,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const videoStudioSection = document.getElementById("video-studio-section");
     const historySection = document.getElementById("history-section");
     const studioSection = document.getElementById("studio-section");
+    const kbSection = document.getElementById("kb-section");
     const scheduleSection = document.getElementById("schedule-section");
     const settingsSection = document.getElementById("settings-section");
     const scheduleForm = document.getElementById("schedule-form");
@@ -2362,6 +2383,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (templateStudioSection) templateStudioSection.style.display = "none";
             if (videoStudioSection) videoStudioSection.style.display = "none";
             if (studioSection) studioSection.style.display = "none";
+            if (kbSection) kbSection.style.display = "none";
             scheduleSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
         });
@@ -2435,6 +2457,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (templateStudioSection) templateStudioSection.style.display = "none";
             if (videoStudioSection) videoStudioSection.style.display = "none";
             if (studioSection) studioSection.style.display = "none";
+            if (kbSection) kbSection.style.display = "none";
             scheduleSection.style.display = "none";
             if (settingsSection) settingsSection.style.display = "none";
             historySection.scrollIntoView({ behavior: "smooth" });
@@ -2471,6 +2494,23 @@ document.addEventListener("DOMContentLoaded", () => {
             await loadSchedules();
         });
 
+        if (navKb) {
+            navKb.addEventListener("click", async (e) => {
+                e.preventDefault();
+                setActiveNav(navKb);
+                newJobSection.style.display = "none";
+                historySection.style.display = "none";
+                if (templateStudioSection) templateStudioSection.style.display = "none";
+                if (videoStudioSection) videoStudioSection.style.display = "none";
+                if (studioSection) studioSection.style.display = "none";
+                scheduleSection.style.display = "none";
+                if (settingsSection) settingsSection.style.display = "none";
+                if (resultSection) resultSection.classList.add("hidden");
+                if (kbSection) kbSection.style.display = "block";
+                if (window.openKnowledgeBase) await window.openKnowledgeBase();
+            });
+        }
+
         if (navSettings) {
             navSettings.addEventListener("click", async (e) => {
                 e.preventDefault();
@@ -2480,6 +2520,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 if (templateStudioSection) templateStudioSection.style.display = "none";
                 if (videoStudioSection) videoStudioSection.style.display = "none";
                 if (studioSection) studioSection.style.display = "none";
+                if (kbSection) kbSection.style.display = "none";
                 scheduleSection.style.display = "none";
                 if (resultSection) resultSection.classList.add("hidden");
                 if (settingsSection) settingsSection.style.display = "block";
@@ -2756,9 +2797,96 @@ document.addEventListener("DOMContentLoaded", () => {
                 const imgRadio = document.querySelector(`input[name="image_method"][value="${data.default_image_method}"]`);
                 if (imgRadio) imgRadio.checked = true;
             }
+
+            const kbBackendSel = document.getElementById("setting-kb-backend");
+            if (kbBackendSel) {
+                kbBackendSel.value = data.kb_backend || "local";
+                toggleKbCredPanels(kbBackendSel.value);
+            }
+            const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ""; };
+            setVal("setting-kb-local-path", data.kb_local_path);
+            setVal("setting-kb-gh-token", data.kb_github_token);
+            setVal("setting-kb-gh-repo", data.kb_github_repo);
+            setVal("setting-kb-gh-branch", data.kb_github_branch || "main");
+            setVal("setting-kb-gh-folder", data.kb_github_folder || "AutumnKB");
+            setVal("setting-kb-sp-site", data.kb_sharepoint_site_url);
+            setVal("setting-kb-sp-tenant", data.kb_sharepoint_tenant_id);
+            setVal("setting-kb-sp-client-id", data.kb_sharepoint_client_id);
+            setVal("setting-kb-sp-secret", data.kb_sharepoint_client_secret);
+            setVal("setting-kb-sp-folder", data.kb_sharepoint_folder || "AutumnKB");
         } catch (err) {
             console.error("Failed to load settings", err);
         }
+    }
+
+    function toggleKbCredPanels(backend) {
+        const b = (backend || "local").toLowerCase();
+        const l = document.getElementById("kb-creds-local");
+        const g = document.getElementById("kb-creds-github");
+        const s = document.getElementById("kb-creds-sharepoint");
+        if (l) l.style.display = b === "local" ? "block" : "none";
+        if (g) g.style.display = b === "github" ? "block" : "none";
+        if (s) s.style.display = b === "sharepoint" ? "block" : "none";
+    }
+
+    const kbBackendSelEl = document.getElementById("setting-kb-backend");
+    if (kbBackendSelEl) {
+        kbBackendSelEl.addEventListener("change", () => toggleKbCredPanels(kbBackendSelEl.value));
+    }
+
+    const btnTestKbConn = document.getElementById("btn-test-kb-connection");
+    if (btnTestKbConn) {
+        btnTestKbConn.addEventListener("click", async () => {
+            const resSpan = document.getElementById("kb-test-result");
+            if (resSpan) { resSpan.textContent = "Testing..."; resSpan.style.color = "#94a3b8"; }
+            const payload = {
+                kb_backend: document.getElementById("setting-kb-backend")?.value || "local",
+                kb_local_path: document.getElementById("setting-kb-local-path")?.value || "",
+                kb_github_token: document.getElementById("setting-kb-gh-token")?.value || "",
+                kb_github_repo: document.getElementById("setting-kb-gh-repo")?.value || "",
+                kb_github_branch: document.getElementById("setting-kb-gh-branch")?.value || "main",
+                kb_github_folder: document.getElementById("setting-kb-gh-folder")?.value || "AutumnKB",
+                kb_sharepoint_site_url: document.getElementById("setting-kb-sp-site")?.value || "",
+                kb_sharepoint_tenant_id: document.getElementById("setting-kb-sp-tenant")?.value || "",
+                kb_sharepoint_client_id: document.getElementById("setting-kb-sp-client-id")?.value || "",
+                kb_sharepoint_client_secret: document.getElementById("setting-kb-sp-secret")?.value || "",
+                kb_sharepoint_folder: document.getElementById("setting-kb-sp-folder")?.value || "AutumnKB",
+            };
+            try {
+                const r = await fetch("/api/kb/test-connection", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                const d = await r.json().catch(() => ({}));
+                if (r.ok && d.ok) {
+                    if (resSpan) { resSpan.textContent = `✅ ${d.message}`; resSpan.style.color = "#10b981"; }
+                } else {
+                    if (resSpan) { resSpan.textContent = `❌ ${d.detail || "Connection failed"}`; resSpan.style.color = "#ef4444"; }
+                }
+            } catch (e) {
+                if (resSpan) { resSpan.textContent = "❌ Network error"; resSpan.style.color = "#ef4444"; }
+            }
+        });
+    }
+
+    const btnSyncKbResult = document.getElementById("btn-sync-kb-result");
+    if (btnSyncKbResult) {
+        btnSyncKbResult.addEventListener("click", async () => {
+            const jid = window._currentViewingJobId;
+            if (!jid) return;
+            const orig = btnSyncKbResult.textContent;
+            btnSyncKbResult.disabled = true;
+            btnSyncKbResult.textContent = "⏳ Syncing...";
+            try {
+                const r = await fetch(`/api/kb/sync/${jid}`, { method: "POST" });
+                btnSyncKbResult.textContent = r.ok ? "✅ Synced to KB" : "⚠️ Sync Failed";
+            } catch (e) {
+                btnSyncKbResult.textContent = "⚠️ Sync Failed";
+            } finally {
+                setTimeout(() => { btnSyncKbResult.disabled = false; btnSyncKbResult.textContent = orig; }, 2500);
+            }
+        });
     }
 
     if (settingsForm) {
@@ -2772,6 +2900,17 @@ document.addEventListener("DOMContentLoaded", () => {
                 default_template_carousel: document.getElementById("setting-default-carousel")?.value || "classic",
                 default_template_video: document.getElementById("setting-default-video")?.value || "explainer",
                 default_image_method: document.getElementById("setting-default-image-method")?.value || "code_rendered",
+                kb_backend: document.getElementById("setting-kb-backend")?.value || "local",
+                kb_local_path: document.getElementById("setting-kb-local-path")?.value || "",
+                kb_github_token: document.getElementById("setting-kb-gh-token")?.value || "",
+                kb_github_repo: document.getElementById("setting-kb-gh-repo")?.value || "",
+                kb_github_branch: document.getElementById("setting-kb-gh-branch")?.value || "main",
+                kb_github_folder: document.getElementById("setting-kb-gh-folder")?.value || "AutumnKB",
+                kb_sharepoint_site_url: document.getElementById("setting-kb-sp-site")?.value || "",
+                kb_sharepoint_tenant_id: document.getElementById("setting-kb-sp-tenant")?.value || "",
+                kb_sharepoint_client_id: document.getElementById("setting-kb-sp-client-id")?.value || "",
+                kb_sharepoint_client_secret: document.getElementById("setting-kb-sp-secret")?.value || "",
+                kb_sharepoint_folder: document.getElementById("setting-kb-sp-folder")?.value || "AutumnKB",
             };
 
             try {

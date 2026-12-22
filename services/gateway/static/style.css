@@ -1,0 +1,82 @@
+
+
+/* Knowledge Base & Obsidian Force-Directed Graph */
+.kb-workspace {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 16px;
+  min-height: 540px;
+}
+
+@media (max-width: 960px) {
+  .kb-workspace { grid-template-columns: 1fr; }
+}
+
+.kb-graph-pane {
+  position: relative;
+  background: #090d16;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+#kb-graph-canvas {
+  width: 100%;
+  height: 540px;
+  display: block;
+  cursor: grab;
+}
+
+.kb-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 14px;
+  background: #0f172a;
+  border-top: 1px solid #1e293b;
+  font-size: 0.76rem;
+  color: #cbd5e1;
+}
+
+.kb-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 4px;
+}
+
+.kb-reader-pane {
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  max-height: 580px;
+}
+
+.kb-reader-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid #1e293b;
+  font-weight: 700;
+  font-size: 0.88rem;
+  color: #38bdf8;
+}
+
+.kb-note-reader {
+  padding: 14px;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.6;
+  color: #e2e8f0;
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.kb-wikilink {
+  color: #a855f7;
+  text-decoration: underline;
+  cursor: pointer;
+}

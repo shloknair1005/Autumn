@@ -611,13 +611,13 @@ def _render_one_pager_dual(slide: Dict[str, Any], brand_cat: str, brand_series: 
     for n in l_nodes:
         lbl = (n.get("label") or n.get("name") or "") if isinstance(n, dict) else str(n)
         lbl = _escape(lbl).replace("\u202f", " ").replace("\u2011", "-")
-        l_nodes_html.append(f'<span class="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 text-[6.5px] font-bold border border-stone-200 truncate max-w-[85px]" title="{lbl}">{lbl}</span>')
+        l_nodes_html.append(f'<span class="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 text-[6.5px] font-bold border border-stone-200 break-words" title="{lbl}">{lbl}</span>')
 
     r_nodes_html = []
     for n in r_nodes:
         lbl = (n.get("label") or n.get("name") or "") if isinstance(n, dict) else str(n)
         lbl = _escape(lbl).replace("\u202f", " ").replace("\u2011", "-")
-        r_nodes_html.append(f'<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[6.5px] font-bold border border-sky-200 truncate max-w-[85px]" title="{lbl}">{lbl}</span>')
+        r_nodes_html.append(f'<span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[6.5px] font-bold border border-sky-200 break-words" title="{lbl}">{lbl}</span>')
 
     # Artifact chain (support stage, desc, label, badge)
     art_nodes = slide.get("artifact_chain", [])[:4]
@@ -644,7 +644,7 @@ def _render_one_pager_dual(slide: Dict[str, Any], brand_cat: str, brand_series: 
             <span class="w-3.5 h-3.5 rounded-full bg-stone-900 text-white font-black text-[6.5px] flex items-center justify-center shrink-0">{idx+1}</span>
             <div class="min-w-0 leading-none">
               <span class="text-[5.5px] font-extrabold uppercase tracking-wider px-1 py-0.2 rounded bg-sky-100 text-sky-800 shrink-0 inline-block mb-0.5">{a_stage_esc}</span>
-              <div class="text-[7px] font-bold text-stone-800 truncate" title="{a_lbl_esc}">{a_lbl_esc}</div>
+              <div class="text-[7px] font-bold text-stone-800 break-words" title="{a_lbl_esc}">{a_lbl_esc}</div>
             </div>
           </div>
         """)
@@ -668,9 +668,9 @@ def _render_one_pager_dual(slide: Dict[str, Any], brand_cat: str, brand_series: 
         delay = idx * 0.05
         cards_html.append(f"""
           <div class="bg-white border border-[#E7E4DD] rounded-lg p-1.5 shadow-xs min-w-0 overflow-hidden motion-stagger" style="animation-delay: {delay:.2f}s;">
-            <div class="text-[6.5px] font-extrabold uppercase tracking-wider text-rose-600 truncate">{c_kicker}</div>
-            <div class="text-[8px] font-bold text-stone-900 leading-tight mt-0.5 truncate">{c_title}</div>
-            <div class="text-[6.5px] text-stone-600 leading-tight mt-0.5 line-clamp-2">{c_desc}</div>
+            <div class="text-[6.5px] font-extrabold uppercase tracking-wider text-rose-600 break-words">{c_kicker}</div>
+            <div class="text-[8px] font-bold text-stone-900 leading-tight mt-0.5 break-words">{c_title}</div>
+            <div class="text-[6.5px] text-stone-600 leading-tight mt-0.5 break-words">{c_desc}</div>
           </div>
         """)
 
@@ -684,14 +684,14 @@ def _render_one_pager_dual(slide: Dict[str, Any], brand_cat: str, brand_series: 
           </div>
           <div class="text-[8.5px] font-bold uppercase tracking-wider text-rose-600 mb-0.5">{kicker}</div>
           <h1 class="text-[15px] font-black text-stone-900 leading-tight tracking-tight mt-0.5">{title}</h1>
-          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug line-clamp-2">{subtitle}</p>
+          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug break-words">{subtitle}</p>
         </div>
 
         <!-- Top Dual Paradigm Visual Loops -->
         <div class="grid grid-cols-2 gap-1.5 bg-[#F6F4EF] border border-[#E7E4DD] rounded-xl p-2">
           <div class="bg-white border border-stone-200 rounded-lg p-1.5 text-center shadow-xs min-w-0">
             <div class="flex items-center justify-between mb-1">
-              <span class="text-[8px] font-bold text-stone-800 truncate">{l_name}</span>
+              <span class="text-[8px] font-bold text-stone-800 break-words">{l_name}</span>
               <span class="text-[6.5px] font-bold px-1 rounded bg-stone-100 text-stone-600 shrink-0">{l_tag}</span>
             </div>
             <div class="flex flex-wrap gap-1 justify-center my-1">{"".join(l_nodes_html)}</div>
@@ -700,7 +700,7 @@ def _render_one_pager_dual(slide: Dict[str, Any], brand_cat: str, brand_series: 
 
           <div class="bg-white border border-sky-300 rounded-lg p-1.5 text-center shadow-xs min-w-0">
             <div class="flex items-center justify-between mb-1">
-              <span class="text-[8px] font-bold text-sky-900 truncate">{r_name}</span>
+              <span class="text-[8px] font-bold text-sky-900 break-words">{r_name}</span>
               <span class="text-[6.5px] font-bold px-1 rounded bg-sky-100 text-sky-800 shrink-0">{r_tag}</span>
             </div>
             <div class="flex flex-wrap gap-1 justify-center my-1">{"".join(r_nodes_html)}</div>
@@ -723,16 +723,25 @@ def _render_one_pager_dual(slide: Dict[str, Any], brand_cat: str, brand_series: 
           {"".join(cards_html)}
         </div>
 
+        {_render_one_pager_takeaway_footer(takeaway, brand_series)}
+      </div>
+    """
+
+def _render_one_pager_takeaway_footer(takeaway: str, brand_series: str) -> str:
+    """Render wrapped executive takeaway footer banner without single-line truncation."""
+    return f"""
         <!-- Footer Executive Takeaway Banner -->
         <div class="border-t border-[#E7E4DD] pt-1.5">
-          <div class="bg-stone-900 text-stone-100 rounded-lg px-2 py-1.5 text-[7.5px] leading-tight font-medium flex items-center justify-between gap-1.5 shadow-xs">
-            <span class="font-extrabold text-amber-400 uppercase tracking-wider shrink-0">TAKEAWAY:</span>
-            <span class="truncate">{takeaway}</span>
+          <div class="bg-stone-900 text-stone-100 rounded-lg px-2.5 py-1.5 text-[7.5px] leading-snug font-medium flex items-center justify-between gap-2 shadow-xs">
+            <div class="flex-1 min-w-0">
+              <span class="font-extrabold text-amber-400 uppercase tracking-wider mr-1">TAKEAWAY:</span>
+              <span>{takeaway}</span>
+            </div>
             <span class="text-[7px] text-stone-400 shrink-0 font-bold uppercase">{brand_series}</span>
           </div>
         </div>
-      </div>
     """
+
 
 def _render_one_pager_system_topology(slide: Dict[str, Any], brand_cat: str, brand_series: str, specs: Dict[str, Any]) -> str:
     """Architectural One-Pager: System Topology Blueprint (ByteByteGo / Alex Xu style)."""
@@ -750,9 +759,9 @@ def _render_one_pager_system_topology(slide: Dict[str, Any], brand_cat: str, bra
         bdg = _escape(k.get("badge") or "SCALE")
         kpis_html.append(f"""
           <div class="bg-stone-900 border border-stone-800 rounded-lg p-1.5 text-center shadow-xs flex-1 min-w-0">
-            <div class="text-[6.5px] text-amber-400 font-extrabold uppercase tracking-wider truncate">{bdg}</div>
-            <div class="text-[12px] font-black text-white leading-tight my-0.5 truncate">{m}</div>
-            <div class="text-[6.5px] text-stone-400 font-medium truncate">{lbl}</div>
+            <div class="text-[6.5px] text-amber-400 font-extrabold uppercase tracking-wider break-words">{bdg}</div>
+            <div class="text-[12px] font-black text-white leading-tight my-0.5 break-words">{m}</div>
+            <div class="text-[6.5px] text-stone-400 font-medium break-words">{lbl}</div>
           </div>
         """)
 
@@ -773,11 +782,11 @@ def _render_one_pager_system_topology(slide: Dict[str, Any], brand_cat: str, bra
                 {st}
                 <span class="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500 motion-pulse-dot"></span>
               </span>
-              <span class="font-mono text-[5.5px] font-bold px-1 py-0.2 rounded bg-stone-100 text-stone-600 border border-stone-200 truncate max-w-[42px] shrink-0" title="{proto}">{proto}</span>
+              <span class="font-mono text-[5.5px] font-bold px-1 py-0.2 rounded bg-stone-100 text-stone-600 border border-stone-200 break-words shrink-0" title="{proto}">{proto}</span>
             </div>
-            <div class="text-[6px] font-extrabold uppercase tracking-wider text-rose-600 truncate leading-snug">{tier}</div>
-            <div class="text-[7.5px] font-bold text-stone-900 leading-tight mt-0.5 line-clamp-2 min-h-[18px]">{name}</div>
-            <div class="text-[6px] text-stone-600 leading-tight mt-0.5 line-clamp-2">{desc}</div>
+            <div class="text-[6px] font-extrabold uppercase tracking-wider text-rose-600 break-words leading-snug">{tier}</div>
+            <div class="text-[7.5px] font-bold text-stone-900 leading-tight mt-0.5 break-words min-h-[18px]">{name}</div>
+            <div class="text-[6px] text-stone-600 leading-tight mt-0.5 break-words">{desc}</div>
           </div>
         """)
         if idx < len(steps) - 1:
@@ -802,13 +811,13 @@ def _render_one_pager_system_topology(slide: Dict[str, Any], brand_cat: str, bra
               <div class="flex items-center gap-1 mb-0.5">
                 <span class="px-1 py-0.2 rounded bg-rose-100 text-rose-800 text-[6px] font-extrabold tracking-wider uppercase shrink-0">BOTTLENECK</span>
               </div>
-              <div class="text-[7.5px] font-bold text-stone-900 leading-tight line-clamp-2">{b}</div>
+              <div class="text-[7.5px] font-bold text-stone-900 leading-tight break-words">{b}</div>
             </div>
             <div class="w-1/2 min-w-0 border-l border-[#E7E4DD] pl-1.5">
               <div class="flex items-center gap-1 mb-0.5">
                 <span class="px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 text-[6px] font-extrabold tracking-wider uppercase shrink-0">GOVERNED FIX</span>
               </div>
-              <div class="text-[7px] text-stone-700 leading-tight line-clamp-2">{fx}</div>
+              <div class="text-[7px] text-stone-700 leading-tight break-words">{fx}</div>
             </div>
           </div>
         """)
@@ -823,7 +832,7 @@ def _render_one_pager_system_topology(slide: Dict[str, Any], brand_cat: str, bra
           </div>
           <div class="text-[8.5px] font-bold uppercase tracking-wider text-rose-600 mb-0.5">{kicker}</div>
           <h1 class="text-[15px] font-black text-stone-900 leading-tight tracking-tight mt-0.5">{title}</h1>
-          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug line-clamp-2">{subtitle}</p>
+          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug break-words">{subtitle}</p>
         </div>
 
         <!-- Scale KPIs Strip -->
@@ -845,14 +854,7 @@ def _render_one_pager_system_topology(slide: Dict[str, Any], brand_cat: str, bra
           {"".join(bf_html)}
         </div>
 
-        <!-- Footer Executive Takeaway Banner -->
-        <div class="border-t border-[#E7E4DD] pt-1.5">
-          <div class="bg-stone-900 text-stone-100 rounded-lg px-2 py-1.5 text-[7.5px] leading-tight font-medium flex items-center justify-between gap-1.5 shadow-xs">
-            <span class="font-extrabold text-amber-400 uppercase tracking-wider shrink-0">TAKEAWAY:</span>
-            <span class="truncate">{takeaway}</span>
-            <span class="text-[7px] text-stone-400 shrink-0 font-bold uppercase">{brand_series}</span>
-          </div>
-        </div>
+        {_render_one_pager_takeaway_footer(takeaway, brand_series)}
       </div>
     """
 
@@ -874,7 +876,7 @@ def _render_one_pager_stack_architecture(slide: Dict[str, Any], brand_cat: str, 
         t_lat = _escape(t.get("latency") or "< 20ms")
         t_proto = _escape(t.get("protocol") or "TCP")
         comps = t.get("components", [])[:3]
-        comps_html = "".join([f'<span class="px-1.5 py-0.2 rounded bg-white border border-[#E7E4DD] text-stone-800 text-[6.5px] font-semibold truncate max-w-[70px]">{_escape(c)}</span>' for c in comps])
+        comps_html = "".join([f'<span class="px-1.5 py-0.2 rounded bg-white border border-[#E7E4DD] text-stone-800 text-[6.5px] font-semibold break-words">{_escape(c)}</span>' for c in comps])
         t_c = tier_colors[idx % len(tier_colors)]
         delay = idx * 0.06
 
@@ -886,13 +888,13 @@ def _render_one_pager_stack_architecture(slide: Dict[str, Any], brand_cat: str, 
                 <span class="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-{t_c}-500 motion-pulse-dot"></span>
               </span>
               <div class="min-w-0">
-                <div class="text-[8.5px] font-extrabold text-stone-900 leading-tight truncate">{t_name}</div>
-                <div class="text-[7px] text-stone-500 leading-tight mt-0.5 truncate">{t_role}</div>
-                <div class="flex items-center gap-1 mt-1 truncate">{comps_html}</div>
+                <div class="text-[8.5px] font-extrabold text-stone-900 leading-tight break-words">{t_name}</div>
+                <div class="text-[7px] text-stone-500 leading-tight mt-0.5 break-words">{t_role}</div>
+                <div class="flex items-center gap-1 mt-1 break-words">{comps_html}</div>
               </div>
             </div>
             <div class="text-right shrink-0">
-              <span class="font-mono text-[6px] font-bold px-1 py-0.2 rounded bg-stone-100 text-stone-700 border border-stone-200 block mb-0.5 truncate max-w-[42px]">{t_proto}</span>
+              <span class="font-mono text-[6px] font-bold px-1 py-0.2 rounded bg-stone-100 text-stone-700 border border-stone-200 block mb-0.5 break-words">{t_proto}</span>
               <span class="text-[6.5px] font-extrabold text-emerald-700 bg-emerald-50 px-1 py-0.2 rounded shrink-0">{t_lat}</span>
             </div>
           </div>
@@ -901,7 +903,7 @@ def _render_one_pager_stack_architecture(slide: Dict[str, Any], brand_cat: str, 
     summary = slide.get("side_summary") or {}
     s_head = _escape(summary.get("headline") or "Decoupled Modern Stack Principles")
     bullets = summary.get("bullets", [])[:3]
-    bullets_html = "".join([f'<li class="flex items-start gap-1"><span class="text-sky-600 font-bold">&bull;</span><span class="truncate">{_escape(b)}</span></li>' for b in bullets])
+    bullets_html = "".join([f'<li class="flex items-start gap-1"><span class="text-sky-600 font-bold">&bull;</span><span class="break-words">{_escape(b)}</span></li>' for b in bullets])
 
     return f"""
       <div class="flex flex-col justify-between h-full space-y-1.5">
@@ -913,7 +915,7 @@ def _render_one_pager_stack_architecture(slide: Dict[str, Any], brand_cat: str, 
           </div>
           <div class="text-[8.5px] font-bold uppercase tracking-wider text-rose-600 mb-0.5">{kicker}</div>
           <h1 class="text-[15px] font-black text-stone-900 leading-tight tracking-tight mt-0.5">{title}</h1>
-          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug line-clamp-2">{subtitle}</p>
+          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug break-words">{subtitle}</p>
         </div>
 
         <!-- 4 Tiers Stack -->
@@ -927,14 +929,7 @@ def _render_one_pager_stack_architecture(slide: Dict[str, Any], brand_cat: str, 
           <ul class="space-y-0.5 text-[7.5px] text-stone-700 leading-snug">{bullets_html}</ul>
         </div>
 
-        <!-- Footer Executive Takeaway Banner -->
-        <div class="border-t border-[#E7E4DD] pt-1.5">
-          <div class="bg-stone-900 text-stone-100 rounded-lg px-2 py-1.5 text-[7.5px] leading-tight font-medium flex items-center justify-between gap-1.5 shadow-xs">
-            <span class="font-extrabold text-amber-400 uppercase tracking-wider shrink-0">TAKEAWAY:</span>
-            <span class="truncate">{takeaway}</span>
-            <span class="text-[7px] text-stone-400 shrink-0 font-bold uppercase">{brand_series}</span>
-          </div>
-        </div>
+        {_render_one_pager_takeaway_footer(takeaway, brand_series)}
       </div>
     """
 
@@ -957,7 +952,7 @@ def _render_one_pager_decision_matrix(slide: Dict[str, Any], brand_cat: str, bra
         q_html.append(f"""
           <div class="bg-white border border-[#E7E4DD] rounded-lg p-1.5 text-center shadow-xs min-w-0">
             <span class="px-1 py-0.2 rounded bg-sky-100 text-sky-800 text-[6px] font-extrabold uppercase shrink-0">{tag}</span>
-            <div class="text-[8.5px] font-bold text-stone-900 mt-0.5 truncate">{nm}</div>
+            <div class="text-[8.5px] font-bold text-stone-900 mt-0.5 break-words">{nm}</div>
           </div>
         """)
 
@@ -969,9 +964,9 @@ def _render_one_pager_decision_matrix(slide: Dict[str, Any], brand_cat: str, bra
         ob = _escape(r.get("option_b") or "")
         rows_html.append(f"""
           <tr class="border-b border-stone-100 text-[7px]">
-            <td class="py-0.5 px-1.5 font-bold text-stone-800 bg-[#FAF8F5] truncate max-w-[80px]">{crit}</td>
-            <td class="py-0.5 px-1.5 text-stone-600 truncate max-w-[100px]">{oa}</td>
-            <td class="py-0.5 px-1.5 text-stone-600 border-l border-stone-100 truncate max-w-[100px]">{ob}</td>
+            <td class="py-0.5 px-1.5 font-bold text-stone-800 bg-[#FAF8F5] break-words">{crit}</td>
+            <td class="py-0.5 px-1.5 text-stone-600 break-words">{oa}</td>
+            <td class="py-0.5 px-1.5 text-stone-600 border-l border-stone-100 break-words">{ob}</td>
           </tr>
         """)
 
@@ -989,7 +984,7 @@ def _render_one_pager_decision_matrix(slide: Dict[str, Any], brand_cat: str, bra
           </div>
           <div class="text-[8.5px] font-bold uppercase tracking-wider text-rose-600 mb-0.5">{kicker}</div>
           <h1 class="text-[15px] font-black text-stone-900 leading-tight tracking-tight mt-0.5">{title}</h1>
-          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug line-clamp-2">{subtitle}</p>
+          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug break-words">{subtitle}</p>
         </div>
 
         <!-- 2x2 Quadrant Grid -->
@@ -1022,17 +1017,10 @@ def _render_one_pager_decision_matrix(slide: Dict[str, Any], brand_cat: str, bra
         <!-- Decision Heuristic Callout -->
         <div class="bg-amber-50 border border-amber-300 rounded-lg p-2 shadow-2xs">
           <div class="text-[7px] font-extrabold text-amber-900 uppercase tracking-wider mb-0.5">{r_title}</div>
-          <p class="text-[7.5px] font-medium text-stone-900 leading-tight line-clamp-2">{r_text}</p>
+          <p class="text-[7.5px] font-medium text-stone-900 leading-tight break-words">{r_text}</p>
         </div>
 
-        <!-- Footer Executive Takeaway Banner -->
-        <div class="border-t border-[#E7E4DD] pt-1.5">
-          <div class="bg-stone-900 text-stone-100 rounded-lg px-2 py-1.5 text-[7.5px] leading-tight font-medium flex items-center justify-between gap-1.5 shadow-xs">
-            <span class="font-extrabold text-amber-400 uppercase tracking-wider shrink-0">TAKEAWAY:</span>
-            <span class="truncate">{takeaway}</span>
-            <span class="text-[7px] text-stone-400 shrink-0 font-bold uppercase">{brand_series}</span>
-          </div>
-        </div>
+        {_render_one_pager_takeaway_footer(takeaway, brand_series)}
       </div>
     """
 
@@ -1057,9 +1045,9 @@ def _render_one_pager_anti_pattern_playbook(slide: Dict[str, Any], brand_cat: st
                 <span class="w-1 h-1 rounded-full bg-rose-600 motion-pulse-dot"></span>
                 TRAP
               </span>
-              <span class="text-[7.5px] font-bold text-rose-950 truncate">{t}</span>
+              <span class="text-[7.5px] font-bold text-rose-950 break-words">{t}</span>
             </div>
-            <p class="text-[6.5px] text-stone-600 leading-tight line-clamp-2">{d}</p>
+            <p class="text-[6.5px] text-stone-600 leading-tight break-words">{d}</p>
           </div>
         """)
 
@@ -1076,9 +1064,9 @@ def _render_one_pager_anti_pattern_playbook(slide: Dict[str, Any], brand_cat: st
                 <span class="w-1 h-1 rounded-full bg-emerald-600 motion-pulse-dot"></span>
                 RULE
               </span>
-              <span class="text-[7.5px] font-bold text-emerald-950 truncate">{t}</span>
+              <span class="text-[7.5px] font-bold text-emerald-950 break-words">{t}</span>
             </div>
-            <p class="text-[6.5px] text-stone-600 leading-tight line-clamp-2">{s}</p>
+            <p class="text-[6.5px] text-stone-600 leading-tight break-words">{s}</p>
           </div>
         """)
 
@@ -1097,7 +1085,7 @@ def _render_one_pager_anti_pattern_playbook(slide: Dict[str, Any], brand_cat: st
           </div>
           <div class="text-[8.5px] font-bold uppercase tracking-wider text-rose-600 mb-0.5">{kicker}</div>
           <h1 class="text-[15px] font-black text-stone-900 leading-tight tracking-tight mt-0.5">{title}</h1>
-          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug line-clamp-2">{subtitle}</p>
+          <p class="text-[8px] text-stone-600 mt-0.5 leading-snug break-words">{subtitle}</p>
         </div>
 
         <!-- 2 Column: Traps vs Rules -->
@@ -1121,14 +1109,7 @@ def _render_one_pager_anti_pattern_playbook(slide: Dict[str, Any], brand_cat: st
           <pre class="font-mono text-[7px] text-emerald-400 bg-stone-900/80 rounded p-1.5 overflow-x-auto leading-relaxed"><code>{c_code or "# Defensive timeout pattern\ntimeout = httpx.Timeout(2.0, connect=0.5)"}</code></pre>
         </div>
 
-        <!-- Footer Executive Takeaway Banner -->
-        <div class="border-t border-[#E7E4DD] pt-1.5">
-          <div class="bg-stone-900 text-stone-100 rounded-lg px-2 py-1.5 text-[7.5px] leading-tight font-medium flex items-center justify-between gap-1.5 shadow-xs">
-            <span class="font-extrabold text-amber-400 uppercase tracking-wider shrink-0">TAKEAWAY:</span>
-            <span class="truncate">{takeaway}</span>
-            <span class="text-[7px] text-stone-400 shrink-0 font-bold uppercase">{brand_series}</span>
-          </div>
-        </div>
+        {_render_one_pager_takeaway_footer(takeaway, brand_series)}
       </div>
     """
 

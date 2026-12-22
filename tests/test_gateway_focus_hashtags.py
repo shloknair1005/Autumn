@@ -33,8 +33,9 @@ def test_gateway_create_job_with_and_without_focus_hashtags(mock_trigger):
     resp1 = client.post(
         "/api/jobs",
         json={
-            "source_kind": "topic",
+            "source_kind": "text",
             "source_value": "AI in art",
+            "video_path": "data/recordings/demo.mp4",
             "focus_hashtags": "#creativity, #abstract, #technology",
             "options": {"formats": ["blog", "carousel"]},
         },
@@ -47,8 +48,9 @@ def test_gateway_create_job_with_and_without_focus_hashtags(mock_trigger):
     resp2 = client.post(
         "/api/jobs",
         json={
-            "source_kind": "topic",
+            "source_kind": "text",
             "source_value": "AI in healthcare",
+            "video_path": "data/recordings/demo.mp4",
             "options": {"formats": ["blog"]},
         },
     )
@@ -64,7 +66,10 @@ def test_gateway_upload_job_with_focus_hashtags(mock_trigger):
 
     resp = client.post(
         "/api/jobs/upload",
-        files={"file": ("art_notes.txt", io.BytesIO(file_content), "text/plain")},
+        files={
+            "document_file": ("art_notes.txt", io.BytesIO(file_content), "text/plain"),
+            "video_file": ("demo.mp4", io.BytesIO(b"fake-video-bytes"), "video/mp4"),
+        },
         data={
             "formats": json.dumps(["blog", "carousel"]),
             "focus_hashtags": json.dumps(["#creativity", "#abstract", "#technology"]),

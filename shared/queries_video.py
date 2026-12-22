@@ -103,7 +103,7 @@ def save_video_overlays_batch(
             info_path = str(item.get("infographic_path") or item.get("image_path") or item.get("svg_code") or "")
             start_t = float(item.get("start_time", 0.0))
             dur = float(item.get("duration", 5.0))
-            placement = str(item.get("placement") or item.get("layout_archetype") or "fullscreen_focus")
+            placement = str(item.get("placement") or item.get("layout_archetype") or "spotlight_pip_left")
             scale = float(item.get("scale", 1.0))
             transition = str(item.get("transition") or "fade")
             custom_label = str(item.get("custom_label") or item.get("title") or "")

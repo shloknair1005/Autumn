@@ -19,6 +19,9 @@
     saveTimeout: null,
     isPreviewingExported: false,
     lastExportUrl: null,
+    crop: null,
+    isEditingCrop: false,
+    cropSaveTimeout: null,
   };
 
   let activeDrag = null;
@@ -177,6 +180,82 @@
       });
     }
 
+    const btnAutoPlace = document.getElementById("btn-auto-place-cues");
+    const btnAiAlign = document.getElementById("btn-ai-align-cues");
+    const btnConfirmAuto = document.getElementById("btn-confirm-auto-align");
+    const btnCancelAuto = document.getElementById("btn-cancel-auto-align");
+
+    if (btnAutoPlace) btnAutoPlace.addEventListener("click", () => requestAutoAlign(false));
+    if (btnAiAlign) btnAiAlign.addEventListener("click", () => requestAutoAlign(true));
+    if (btnConfirmAuto) {
+      btnConfirmAuto.addEventListener("click", () => {
+        const bar = document.getElementById("video-auto-align-confirm");
+        if (bar) bar.style.display = "none";
+        executeAutoAlign(Boolean(state.pendingAutoAlignAi));
+      });
+    }
+    if (btnCancelAuto) {
+      btnCancelAuto.addEventListener("click", () => {
+        const bar = document.getElementById("video-auto-align-confirm");
+        if (bar) bar.style.display = "none";
+      });
+    }
+
+    const btnAutoCrop = document.getElementById("btn-auto-crop-video");
+    const btnToggleCrop = document.getElementById("btn-toggle-crop-box");
+    const btnResetCrop = document.getElementById("btn-reset-crop-video");
+    if (btnAutoCrop) btnAutoCrop.addEventListener("click", runAutoCropVideo);
+    if (btnToggleCrop) {
+      btnToggleCrop.addEventListener("click", () => {
+        state.isEditingCrop = !state.isEditingCrop;
+        btnToggleCrop.textContent = state.isEditingCrop ? "✓ Done Crop" : "✂️ Edit Crop";
+        btnToggleCrop.style.background = state.isEditingCrop ? "#059669" : "";
+        btnToggleCrop.style.color = state.isEditingCrop ? "#fff" : "";
+        applyLiveCropPreview();
+      });
+    }
+    if (btnResetCrop) btnResetCrop.addEventListener("click", resetVideoCrop);
+    setupCropBoxHandles();
+
+    const cleanupToggle = document.getElementById("cleanupToggle");
+    const cleanupSoftFillers = document.getElementById("cleanupSoftFillers");
+    const cleanupThreshold = document.getElementById("cleanupThreshold");
+    if (cleanupToggle) cleanupToggle.addEventListener("change", syncCleanupToServer);
+    if (cleanupSoftFillers) cleanupSoftFillers.addEventListener("change", syncCleanupToServer);
+    if (cleanupThreshold) cleanupThreshold.addEventListener("change", syncCleanupToServer);
+
+    const btnProReelPreset = document.getElementById("btnProReelPreset");
+    const captionStyleSelect = document.getElementById("captionStyleSelect");
+    const chkDynamicSplit = document.getElementById("chkDynamicSplit");
+    const chkSmartZoom = document.getElementById("chkSmartZoom");
+    const chkStudioSound = document.getElementById("chkStudioSound");
+    const chkHookEnabled = document.getElementById("chkHookEnabled");
+    const hookTopInput = document.getElementById("hookTopInput");
+    const hookBottomInput = document.getElementById("hookBottomInput");
+
+    if (btnProReelPreset) btnProReelPreset.addEventListener("click", applyProReelPreset);
+    if (captionStyleSelect) captionStyleSelect.addEventListener("change", syncProConfigToServer);
+    if (chkDynamicSplit) chkDynamicSplit.addEventListener("change", syncProConfigToServer);
+    if (chkSmartZoom) chkSmartZoom.addEventListener("change", syncProConfigToServer);
+    if (chkStudioSound) chkStudioSound.addEventListener("change", syncProConfigToServer);
+    if (chkHookEnabled) chkHookEnabled.addEventListener("change", syncProConfigToServer);
+    if (hookTopInput) hookTopInput.addEventListener("change", syncProConfigToServer);
+    if (hookBottomInput) hookBottomInput.addEventListener("change", syncProConfigToServer);
+
+    document.querySelectorAll(".nle-inspector-tab").forEach((tabBtn) => {
+      tabBtn.addEventListener("click", () => {
+        const target = tabBtn.getAttribute("data-nle-tab");
+        document.querySelectorAll(".nle-inspector-tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".nle-inspector-body").forEach((p) => p.classList.remove("active"));
+        tabBtn.classList.add("active");
+        const panel = document.querySelector(`.nle-inspector-body[data-nle-panel="${target}"]`);
+        if (panel) panel.classList.add("active");
+      });
+    });
+
+    setupRangeMarkers();
+    syncFullWidthStudioLayout();
+
     const btnExportVideo = document.getElementById("btn-export-video");
     const exportRatioSelect = document.getElementById("video-export-ratio");
     const exportBanner = document.getElementById("video-export-banner");
@@ -322,8 +401,19 @@
       state.overlays = res.overlays || [];
       state.waveform = res.waveform || [];
       state.transcript = res.transcript || [];
+      state.crop = res.crop || null;
+      state.cleanupConfig = res.cleanup_config || { enabled: false, silence_threshold_sec: 0.7, include_soft: false };
+      state.cleanupPlan = res.cleanup_plan || { cut_segments: [], time_saved_sec: 0, cut_count: 0 };
+      state.proConfig = res.pro_config || {};
+      state.isEditingCrop = false;
       state.duration = (state.recording && state.recording.duration) || 10.0;
+      state.rangeStart = 0.0;
+      state.rangeEnd = Math.min(5.0, state.duration);
       state.isPreviewingExported = false;
+      applyLiveCropPreview();
+      updateCleanupUI();
+      updateProConfigUI();
+      renderRangeMarkers();
 
       const exportBanner = document.getElementById("video-export-banner");
       if (exportBanner) exportBanner.style.display = "none";
@@ -335,7 +425,7 @@
 
       if (state.recording) {
         if (uploadBox) uploadBox.style.display = "none";
-        if (workspaceBox) workspaceBox.style.display = "grid";
+        if (workspaceBox) workspaceBox.style.display = "flex";
 
         const videoEl = document.getElementById("studio-video-element");
         if (videoEl) {
@@ -346,6 +436,10 @@
         renderCueList();
         renderTimelineCues();
         renderWaveform();
+        renderNleRuler();
+        renderV3CaptionsTrack();
+        renderV1VideoTrack();
+        renderMediaPool();
 
         if (state.overlays.length > 0) {
           selectOverlay(state.overlays[0].id);
@@ -479,6 +573,22 @@
     playhead.style.left = `${ratio * 100}%`;
   }
 
+  function isInSpotlightContinuityGap(timeSec) {
+    const spotlightCues = state.overlays
+      .filter((c) => (c.layout_archetype || c.placement || "spotlight_pip_left") === "spotlight_pip_left")
+      .slice()
+      .sort((a, b) => a.start_time - b.start_time);
+
+    for (let i = 0; i < spotlightCues.length - 1; i++) {
+      const prevEnd = spotlightCues[i].start_time + spotlightCues[i].duration;
+      const nextStart = spotlightCues[i + 1].start_time;
+      if (nextStart - prevEnd < 0.7 && timeSec >= prevEnd && timeSec <= nextStart) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function checkActiveOverlays(timeSec) {
     const videoEl = document.getElementById("studio-video-element");
     const isPaused = !videoEl || videoEl.paused;
@@ -500,7 +610,10 @@
     const overlayBody = document.getElementById("overlay-graphic-body");
 
     if (activeOverlay && overlayLayer && overlayCard) {
-      const placement = activeOverlay.layout_archetype || activeOverlay.placement || "fullscreen_focus";
+      const placement = activeOverlay.layout_archetype || activeOverlay.placement || "spotlight_pip_left";
+      if (videoEl) {
+        videoEl.classList.toggle("pip-left", placement === "spotlight_pip_left");
+      }
       overlayLayer.className = `video-overlay-layer active ${placement}`;
       const title = activeOverlay.title || activeOverlay.custom_label || "Infographic Overlay";
       if (overlayTitle) overlayTitle.textContent = title;
@@ -524,6 +637,10 @@
       }
     } else if (overlayLayer) {
       overlayLayer.className = "video-overlay-layer";
+      if (videoEl) {
+        const keepMinimized = !isPaused && isInSpotlightContinuityGap(timeSec);
+        videoEl.classList.toggle("pip-left", keepMinimized);
+      }
     }
   }
 
@@ -605,9 +722,9 @@
       const y = centerY - barH / 2;
 
       if (x <= playedX) {
-        ctx.fillStyle = "rgba(56, 189, 248, 0.9)";
+        ctx.fillStyle = "rgba(16, 185, 129, 0.95)";
       } else {
-        ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+        ctx.fillStyle = "rgba(16, 185, 129, 0.4)";
       }
 
       ctx.beginPath();
@@ -618,6 +735,390 @@
       }
       ctx.fill();
     }
+
+    const cuts = (state.cleanupPlan && state.cleanupPlan.cut_segments) || [];
+    if (cuts.length > 0 && state.duration > 0) {
+      ctx.fillStyle = state.cleanupConfig && state.cleanupConfig.enabled
+        ? "rgba(239, 68, 68, 0.35)"
+        : "rgba(251, 191, 36, 0.2)";
+      for (const cut of cuts) {
+        const x1 = Math.max(0, (cut.start / state.duration) * width);
+        const x2 = Math.min(width, (cut.end / state.duration) * width);
+        ctx.fillRect(x1, 0, Math.max(2, x2 - x1), height);
+      }
+    }
+  }
+
+  function updateCleanupUI() {
+    const toggle = document.getElementById("cleanupToggle");
+    const soft = document.getElementById("cleanupSoftFillers");
+    const thresh = document.getElementById("cleanupThreshold");
+    const badge = document.getElementById("cleanupSavedBadge");
+    const cfg = state.cleanupConfig || {};
+    const plan = state.cleanupPlan || {};
+    if (toggle) toggle.checked = Boolean(cfg.enabled);
+    if (soft) soft.checked = Boolean(cfg.include_soft);
+    if (thresh && cfg.silence_threshold_sec) thresh.value = String(cfg.silence_threshold_sec);
+    if (badge) {
+      const saved = Number(plan.time_saved_sec || 0).toFixed(1);
+      const count = Number(plan.cut_count || 0);
+      badge.textContent = `Saved ${saved}s (${count} cuts)`;
+    }
+  }
+
+  async function syncCleanupToServer() {
+    if (!state.jobId) return;
+    const toggle = document.getElementById("cleanupToggle");
+    const soft = document.getElementById("cleanupSoftFillers");
+    const thresh = document.getElementById("cleanupThreshold");
+    const payload = {
+      enabled: toggle ? toggle.checked : false,
+      include_soft: soft ? soft.checked : false,
+      silence_threshold_sec: thresh ? parseFloat(thresh.value) || 0.7 : 0.7,
+    };
+    try {
+      const resp = await fetch(`/api/jobs/${state.jobId}/video/cleanup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!resp.ok) throw new Error("Cleanup update failed");
+      const data = await resp.json();
+      state.cleanupConfig = data.cleanup_config || payload;
+      state.cleanupPlan = data.cleanup_plan || { cut_segments: [], time_saved_sec: 0, cut_count: 0 };
+      updateCleanupUI();
+      renderWaveform();
+      renderV1VideoTrack();
+    } catch (err) {
+      console.error("Cleanup sync error:", err);
+    }
+  }
+
+  function renderNleRuler() {
+    const ruler = document.getElementById("nle-timecode-ruler");
+    if (!ruler || !state.duration) return;
+    ruler.innerHTML = "";
+    const dur = Math.max(1, state.duration);
+    const step = dur <= 20 ? 2 : dur <= 60 ? 5 : 10;
+    for (let t = 0; t <= dur; t += step) {
+      const tick = document.createElement("div");
+      tick.className = "nle-ruler-tick";
+      tick.style.left = `${(t / dur) * 100}%`;
+      const mins = String(Math.floor(t / 60)).padStart(2, "0");
+      const secs = String(Math.floor(t % 60)).padStart(2, "0");
+      tick.textContent = `${mins}:${secs}`;
+      ruler.appendChild(tick);
+    }
+  }
+
+  function renderV3CaptionsTrack() {
+    const container = document.getElementById("nle-captions-blocks");
+    if (!container || !state.duration) return;
+    container.innerHTML = "";
+    const dur = Math.max(0.5, state.duration);
+    const words = [];
+    (state.transcript || []).forEach((seg) => {
+      if (seg.words && seg.words.length > 0) {
+        seg.words.forEach((w) => words.push(w));
+      } else if (seg.text) {
+        words.push({ word: seg.text, start: seg.start || 0, end: seg.end || 1 });
+      }
+    });
+    for (let i = 0; i < words.length; i += 2) {
+      const w1 = words[i];
+      const w2 = words[i + 1];
+      const st = Number(w1.start || 0);
+      const en = Number((w2 ? w2.end : w1.end) || st + 0.3);
+      const chip = document.createElement("div");
+      chip.className = "nle-caption-chip";
+      chip.style.left = `${Math.max(0, (st / dur) * 100)}%`;
+      chip.style.width = `${Math.max(1.2, ((en - st) / dur) * 100)}%`;
+      chip.textContent = w2 ? `${w1.word} ${w2.word}` : w1.word;
+      container.appendChild(chip);
+    }
+  }
+
+  function renderV1VideoTrack() {
+    const container = document.getElementById("nle-video-track");
+    if (!container || !state.duration) return;
+    container.innerHTML = "";
+    const dur = Math.max(0.5, state.duration);
+    const cfg = state.cleanupConfig || {};
+    const keeps = (cfg.enabled && state.cleanupPlan && state.cleanupPlan.keep_segments && state.cleanupPlan.keep_segments.length > 0)
+      ? state.cleanupPlan.keep_segments
+      : [{ start: 0, end: dur }];
+
+    keeps.forEach((seg, idx) => {
+      const block = document.createElement("div");
+      block.className = "nle-video-clip-seg";
+      block.style.left = `${Math.max(0, (seg.start / dur) * 100)}%`;
+      block.style.width = `${Math.max(1.5, ((seg.end - seg.start) / dur) * 100)}%`;
+      block.textContent = `🎬 Clip ${idx + 1}`;
+      container.appendChild(block);
+    });
+  }
+
+  async function renderMediaPool() {
+    const pool = document.getElementById("nle-media-pool-list");
+    if (!pool || !state.jobId) return;
+    const cards = [];
+    if (state.recording) {
+      cards.push(`
+        <div class="nle-pool-card" title="Uploaded Screen Recording">
+          <div class="nle-pool-thumb">🎬</div>
+          <div class="nle-pool-meta">
+            <div class="nle-pool-title">${state.recording.filename || "Recording.mp4"}</div>
+            <div class="nle-pool-sub">${Number(state.duration || 0).toFixed(1)}s • Screen Rec</div>
+          </div>
+        </div>
+      `);
+    }
+    try {
+      const data = await fetch(`/api/jobs/${state.jobId}/video/available-assets`).then((r) => r.json());
+      const assets = data.assets || [];
+      assets.forEach((asset, idx) => {
+        const previewUrl = asset.image_path
+          ? `/api/jobs/${state.jobId}/video/asset-preview?path=${encodeURIComponent(asset.image_path)}`
+          : "";
+        const thumbHtml = previewUrl
+          ? `<img src="${previewUrl}" class="nle-pool-thumb" alt="">`
+          : `<div class="nle-pool-thumb">📊</div>`;
+        cards.push(`
+          <div class="nle-pool-card" data-pool-idx="${idx}" title="Click to jump to or inspect ${asset.title || "Infographic"}">
+            ${thumbHtml}
+            <div class="nle-pool-meta">
+              <div class="nle-pool-title">${asset.title || `Infographic ${idx + 1}`}</div>
+              <div class="nle-pool-sub">${asset.archetype || "diagram"}</div>
+            </div>
+          </div>
+        `);
+      });
+    } catch (_) {
+      // Optional asset list
+    }
+    pool.innerHTML = cards.length > 0 ? cards.join("") : `<div class="nle-pool-empty">No media assets yet.</div>`;
+  }
+
+  function syncFullWidthStudioLayout() {
+    const studioSection = document.getElementById("video-studio-section");
+    const appLayout = document.querySelector(".app-layout");
+    if (!studioSection || !appLayout) return;
+    const apply = () => {
+      const visible = studioSection.style.display !== "none";
+      appLayout.classList.toggle("video-studio-fullwidth", visible);
+    };
+    apply();
+    const obs = new MutationObserver(apply);
+    obs.observe(studioSection, { attributes: true, attributeFilter: ["style"] });
+  }
+
+  function renderRangeMarkers() {
+    const dur = Math.max(0.5, state.duration || 10.0);
+    const st = Math.max(0, Math.min(dur - 0.2, Number(state.rangeStart || 0)));
+    const en = Math.max(st + 0.2, Math.min(dur, Number(state.rangeEnd || Math.min(5.0, dur))));
+    state.rangeStart = st;
+    state.rangeEnd = en;
+
+    const leftPct = (st / dur) * 100;
+    const rightPct = (en / dur) * 100;
+    const inEl = document.getElementById("nle-in-marker");
+    const outEl = document.getElementById("nle-out-marker");
+    const hiEl = document.getElementById("nle-range-highlight");
+    const readout = document.getElementById("nle-range-readout");
+
+    if (inEl) inEl.style.left = `${leftPct}%`;
+    if (outEl) outEl.style.left = `${rightPct}%`;
+    if (hiEl) {
+      hiEl.style.left = `${leftPct}%`;
+      hiEl.style.width = `${Math.max(0.5, rightPct - leftPct)}%`;
+    }
+    if (readout) readout.textContent = `${st.toFixed(1)}s → ${en.toFixed(1)}s`;
+  }
+
+  function setupRangeMarkers() {
+    const btnIn = document.getElementById("btn-set-in");
+    const btnOut = document.getElementById("btn-set-out");
+    const btnMake = document.getElementById("btn-make-section-infographic");
+    const inMarker = document.getElementById("nle-in-marker");
+    const outMarker = document.getElementById("nle-out-marker");
+    const ruler = document.getElementById("video-timeline-ruler");
+
+    if (btnIn) {
+      btnIn.addEventListener("click", () => {
+        const t = Number(state.currentTime || 0);
+        state.rangeStart = Math.min(t, Math.max(0, (state.rangeEnd || 5) - 0.5));
+        renderRangeMarkers();
+      });
+    }
+    if (btnOut) {
+      btnOut.addEventListener("click", () => {
+        const t = Number(state.currentTime || 0);
+        state.rangeEnd = Math.max(t, (state.rangeStart || 0) + 0.5);
+        renderRangeMarkers();
+      });
+    }
+    if (btnMake) {
+      btnMake.addEventListener("click", generateSectionInfographic);
+    }
+
+    const bindDrag = (markerEl, isStart) => {
+      if (!markerEl || !ruler) return;
+      markerEl.addEventListener("mousedown", (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const rect = ruler.getBoundingClientRect();
+        const dur = Math.max(0.5, state.duration || 10.0);
+        const onMove = (mv) => {
+          const ratio = Math.max(0, Math.min(1, (mv.clientX - rect.left) / Math.max(1, rect.width)));
+          const t = ratio * dur;
+          if (isStart) {
+            state.rangeStart = Math.min(t, state.rangeEnd - 0.3);
+          } else {
+            state.rangeEnd = Math.max(t, state.rangeStart + 0.3);
+          }
+          renderRangeMarkers();
+        };
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+        };
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+    };
+    bindDrag(inMarker, true);
+    bindDrag(outMarker, false);
+  }
+
+  async function generateSectionInfographic() {
+    if (!state.jobId) return;
+    const btn = document.getElementById("btn-make-section-infographic");
+    const archSel = document.getElementById("section-archetype-select");
+    const origText = btn ? btn.innerHTML : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = "⏳ Generating...";
+    }
+    try {
+      const resp = await fetch(`/api/jobs/${state.jobId}/video/section-infographic`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          start_time: Number(state.rangeStart || 0),
+          end_time: Number(state.rangeEnd || 5),
+          archetype: archSel ? archSel.value : "auto",
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || "Section infographic failed");
+      state.overlays = data.overlays || state.overlays;
+      renderCueList();
+      renderTimelineCues();
+      renderMediaPool();
+      if (data.overlay && data.overlay.id) {
+        selectOverlay(data.overlay.id);
+      }
+      const videoEl = document.getElementById("studio-video-element");
+      if (videoEl) {
+        videoEl.currentTime = Number(state.rangeStart || 0);
+      }
+    } catch (err) {
+      alert(`Section infographic error: ${err.message}`);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = origText;
+      }
+    }
+  }
+
+  function updateProConfigUI() {
+    const cfg = state.proConfig || {};
+    const captionSel = document.getElementById("captionStyleSelect");
+    const dynSplit = document.getElementById("chkDynamicSplit");
+    const smartZoom = document.getElementById("chkSmartZoom");
+    const studioSound = document.getElementById("chkStudioSound");
+    const hookEn = document.getElementById("chkHookEnabled");
+    const hookTop = document.getElementById("hookTopInput");
+    const hookBot = document.getElementById("hookBottomInput");
+
+    if (captionSel && cfg.caption_style) captionSel.value = cfg.caption_style;
+    if (dynSplit) dynSplit.checked = Boolean(cfg.dynamic_split_50_50);
+    if (smartZoom) smartZoom.checked = Boolean(cfg.smart_zoom);
+    if (studioSound) studioSound.checked = Boolean(cfg.studio_sound);
+    if (hookEn) hookEn.checked = Boolean(cfg.hook_enabled);
+    if (hookTop && typeof cfg.hook_top === "string") hookTop.value = cfg.hook_top;
+    if (hookBot && typeof cfg.hook_bottom === "string") hookBot.value = cfg.hook_bottom;
+
+    const hookLane = document.getElementById("nle-hook-track-lane");
+    const hookBar = document.getElementById("nle-hook-track-bar");
+    if (hookLane && hookBar) {
+      if (cfg.hook_enabled && state.duration > 0) {
+        hookLane.style.display = "block";
+        const pct = Math.min(100, Math.max(8, ((cfg.hook_duration_sec || 2.5) / state.duration) * 100));
+        hookBar.style.width = `${pct}%`;
+        hookBar.textContent = `🏷️ ${cfg.hook_top || "Hook"}`;
+      } else {
+        hookLane.style.display = "none";
+      }
+    }
+  }
+
+  async function syncProConfigToServer() {
+    if (!state.jobId) return;
+    const captionSel = document.getElementById("captionStyleSelect");
+    const dynSplit = document.getElementById("chkDynamicSplit");
+    const smartZoom = document.getElementById("chkSmartZoom");
+    const studioSound = document.getElementById("chkStudioSound");
+    const hookEn = document.getElementById("chkHookEnabled");
+    const hookTop = document.getElementById("hookTopInput");
+    const hookBot = document.getElementById("hookBottomInput");
+
+    const payload = {
+      caption_style: captionSel ? captionSel.value : "karaoke",
+      accent_color: "#EA4300",
+      dynamic_split_50_50: dynSplit ? dynSplit.checked : false,
+      smart_zoom: smartZoom ? smartZoom.checked : false,
+      studio_sound: studioSound ? studioSound.checked : false,
+      hook_enabled: hookEn ? hookEn.checked : false,
+      hook_top: hookTop ? hookTop.value : "The $0 video editor",
+      hook_bottom: hookBot ? hookBot.value : "Autumn Studio",
+      hook_duration_sec: 2.5,
+    };
+
+    try {
+      const resp = await fetch(`/api/jobs/${state.jobId}/video/pro-config`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!resp.ok) throw new Error("Pro config update failed");
+      const data = await resp.json();
+      state.proConfig = data.pro_config || payload;
+      updateProConfigUI();
+    } catch (err) {
+      console.error("Pro config sync error:", err);
+    }
+  }
+
+  async function applyProReelPreset() {
+    const ratioSel = document.getElementById("video-export-ratio");
+    const captionSel = document.getElementById("captionStyleSelect");
+    const dynSplit = document.getElementById("chkDynamicSplit");
+    const smartZoom = document.getElementById("chkSmartZoom");
+    const studioSound = document.getElementById("chkStudioSound");
+    const hookEn = document.getElementById("chkHookEnabled");
+    const cleanupToggle = document.getElementById("cleanupToggle");
+
+    if (ratioSel) ratioSel.value = "9:16";
+    if (captionSel) captionSel.value = "pro_pill";
+    if (dynSplit) dynSplit.checked = true;
+    if (smartZoom) smartZoom.checked = true;
+    if (studioSound) studioSound.checked = true;
+    if (hookEn) hookEn.checked = true;
+    if (cleanupToggle) cleanupToggle.checked = true;
+
+    await Promise.all([syncProConfigToServer(), syncCleanupToServer()]);
   }
 
   function renderTimelineCues() {
@@ -771,10 +1272,14 @@
     state.overlays.forEach((cue) => {
       const row = document.createElement("div");
       row.className = `cue-item-row ${cue.id === state.selectedOverlayId ? "active" : ""}`;
+      const voiceCue = (cue.custom_props && cue.custom_props.voice_cue) || "";
       row.innerHTML = `
-        <div style="font-weight:600;display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-          <span>📊</span>
-          <span style="overflow:hidden;text-overflow:ellipsis;">${cue.title || cue.custom_label || "Diagram"}</span>
+        <div style="display:flex;flex-direction:column;overflow:hidden;flex:1;min-width:0;">
+          <div style="font-weight:600;display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+            <span>📊</span>
+            <span style="overflow:hidden;text-overflow:ellipsis;">${cue.title || cue.custom_label || "Diagram"}</span>
+          </div>
+          ${voiceCue ? `<div class="cue-item-quote" title="${voiceCue.replace(/"/g, '&quot;')}">“${voiceCue}”</div>` : ""}
         </div>
         <div class="cue-time-tag">${cue.start_time.toFixed(1)}s - ${(cue.start_time + cue.duration).toFixed(1)}s</div>
       `;
@@ -800,13 +1305,72 @@
     const inpDur = document.getElementById("field-cue-duration");
     const selLayout = document.getElementById("field-cue-layout");
     const selTrans = document.getElementById("field-cue-transition");
+    const quoteBox = document.getElementById("cue-voice-match-box");
 
     if (inpStart) inpStart.value = cue.start_time;
     if (inpDur) inpDur.value = cue.duration;
-    if (selLayout) selLayout.value = cue.layout_archetype || cue.placement || "fullscreen_focus";
+    if (selLayout) selLayout.value = cue.layout_archetype || cue.placement || "spotlight_pip_left";
     if (selTrans) selTrans.value = cue.transition || "fade_in_scale";
 
+    if (quoteBox) {
+      const voiceCue = (cue.custom_props && cue.custom_props.voice_cue) || "";
+      if (voiceCue) {
+        quoteBox.style.display = "block";
+        quoteBox.textContent = `🎙️ Matched transcript: “${voiceCue}”`;
+      } else {
+        quoteBox.style.display = "none";
+      }
+    }
+
     checkActiveOverlays(state.currentTime);
+  }
+
+  function requestAutoAlign(useAi) {
+    if (!state.jobId) return;
+    state.pendingAutoAlignAi = useAi;
+    if (state.overlays && state.overlays.length > 0) {
+      const bar = document.getElementById("video-auto-align-confirm");
+      if (bar) {
+        bar.style.display = "block";
+        return;
+      }
+    }
+    executeAutoAlign(useAi);
+  }
+
+  async function executeAutoAlign(useAi) {
+    if (!state.jobId) return;
+    const btn = document.getElementById(useAi ? "btn-ai-align-cues" : "btn-auto-place-cues");
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Aligning...";
+    }
+    try {
+      const resp = await fetch(`/api/jobs/${state.jobId}/video/auto-align`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ use_ai: Boolean(useAi) }),
+      });
+      if (!resp.ok) throw new Error("Auto-align failed");
+      const data = await resp.json();
+      state.overlays = data.overlays || [];
+      state.selectedOverlayId = state.overlays.length > 0 ? state.overlays[0].id : null;
+      renderCueList();
+      renderTimelineCues();
+      if (state.selectedOverlayId) {
+        selectOverlay(state.selectedOverlayId);
+      } else {
+        checkActiveOverlays(state.currentTime);
+      }
+    } catch (err) {
+      console.error("Auto-align error:", err);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    }
   }
 
   function addNewCueAtCurrentTime() {
@@ -817,8 +1381,8 @@
       archetype: "topology",
       start_time: newStart,
       duration: Math.min(5.0, Math.max(2.0, state.duration - newStart)),
-      layout_archetype: "dock_bottom",
-      placement: "dock_bottom",
+      layout_archetype: "spotlight_pip_left",
+      placement: "spotlight_pip_left",
       transition: "fade_in_scale",
     };
     state.overlays.push(newCue);
@@ -969,6 +1533,147 @@
     const m = Math.floor(seconds / 60);
     const s = Math.floor(seconds % 60);
     return `${m}:${s < 10 ? "0" : ""}${s}`;
+  }
+
+  function applyLiveCropPreview() {
+    const videoEl = document.getElementById("studio-video-element");
+    const cropOverlay = document.getElementById("video-crop-overlay");
+    const cropRect = document.getElementById("video-crop-rect");
+    const statusEl = document.getElementById("video-crop-status");
+
+    const fw = (state.crop && state.crop.frame_width) || (state.recording && state.recording.width) || 1920;
+    const fh = (state.crop && state.crop.frame_height) || (state.recording && state.recording.height) || 1080;
+    const c = state.crop || { x: 0, y: 0, width: fw, height: fh, frame_width: fw, frame_height: fh, is_cropped: false };
+
+    if (statusEl) {
+      statusEl.textContent = c.is_cropped ? `Cropped ${c.width}×${c.height}` : "Full Frame";
+      statusEl.style.color = c.is_cropped ? "#38bdf8" : "#94a3b8";
+    }
+
+    if (cropOverlay && cropRect) {
+      if (state.isEditingCrop) {
+        cropOverlay.style.display = "block";
+        cropRect.style.left = `${(c.x / fw) * 100}%`;
+        cropRect.style.top = `${(c.y / fh) * 100}%`;
+        cropRect.style.width = `${(c.width / fw) * 100}%`;
+        cropRect.style.height = `${(c.height / fh) * 100}%`;
+      } else {
+        cropOverlay.style.display = "none";
+      }
+    }
+
+    if (videoEl) {
+      if (!state.isEditingCrop && c.is_cropped) {
+        const topPct = (c.y / fh) * 100;
+        const leftPct = (c.x / fw) * 100;
+        const rightPct = Math.max(0, 100 - ((c.x + c.width) / fw) * 100);
+        const bottomPct = Math.max(0, 100 - ((c.y + c.height) / fh) * 100);
+        videoEl.style.clipPath = `inset(${topPct.toFixed(2)}% ${rightPct.toFixed(2)}% ${bottomPct.toFixed(2)}% ${leftPct.toFixed(2)}%)`;
+      } else {
+        videoEl.style.clipPath = "";
+      }
+    }
+  }
+
+  async function runAutoCropVideo() {
+    if (!state.jobId) return;
+    const btn = document.getElementById("btn-auto-crop-video");
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Cropping...";
+    }
+    try {
+      const resp = await fetch(`/api/jobs/${state.jobId}/video/auto-crop`, { method: "POST" });
+      if (!resp.ok) throw new Error("Auto-crop failed");
+      const data = await resp.json();
+      state.crop = data.crop || null;
+      applyLiveCropPreview();
+    } catch (err) {
+      console.error("Auto-crop error:", err);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig;
+      }
+    }
+  }
+
+  async function resetVideoCrop() {
+    if (!state.jobId) return;
+    const fw = (state.crop && state.crop.frame_width) || (state.recording && state.recording.width) || 1920;
+    const fh = (state.crop && state.crop.frame_height) || (state.recording && state.recording.height) || 1080;
+    await saveVideoCrop({ x: 0, y: 0, width: fw, height: fh, frame_width: fw, frame_height: fh });
+  }
+
+  async function saveVideoCrop(cropPayload) {
+    if (!state.jobId) return;
+    try {
+      const resp = await fetch(`/api/jobs/${state.jobId}/video/crop`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(cropPayload),
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        state.crop = data.crop || cropPayload;
+        applyLiveCropPreview();
+      }
+    } catch (err) {
+      console.warn("Failed to save crop:", err);
+    }
+  }
+
+  function setupCropBoxHandles() {
+    const cropOverlay = document.getElementById("video-crop-overlay");
+    if (!cropOverlay) return;
+
+    cropOverlay.querySelectorAll(".crop-edge-handle").forEach((handle) => {
+      handle.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const edge = handle.getAttribute("data-edge");
+        const rect = cropOverlay.getBoundingClientRect();
+        const fw = (state.crop && state.crop.frame_width) || (state.recording && state.recording.width) || 1920;
+        const fh = (state.crop && state.crop.frame_height) || (state.recording && state.recording.height) || 1080;
+        const startCrop = Object.assign({ x: 0, y: 0, width: fw, height: fh, frame_width: fw, frame_height: fh }, state.crop || {});
+        const startX = e.clientX;
+        const startY = e.clientY;
+
+        const onMove = (mv) => {
+          const dxPx = ((mv.clientX - startX) / rect.width) * fw;
+          const dyPx = ((mv.clientY - startY) / rect.height) * fh;
+          let { x, y, width, height } = startCrop;
+
+          if (edge === "left") {
+            const nx = Math.max(0, Math.min(x + width - 64, Math.round((x + dxPx) / 2) * 2));
+            width = width + (x - nx);
+            x = nx;
+          } else if (edge === "right") {
+            width = Math.max(64, Math.min(fw - x, Math.round((width + dxPx) / 2) * 2));
+          } else if (edge === "top") {
+            const ny = Math.max(0, Math.min(y + height - 64, Math.round((y + dyPx) / 2) * 2));
+            height = height + (y - ny);
+            y = ny;
+          } else if (edge === "bottom") {
+            height = Math.max(64, Math.min(fh - y, Math.round((height + dyPx) / 2) * 2));
+          }
+
+          state.crop = { x, y, width, height, frame_width: fw, frame_height: fh, is_cropped: !(x === 0 && y === 0 && width >= fw && height >= fh) };
+          applyLiveCropPreview();
+        };
+
+        const onUp = () => {
+          window.removeEventListener("mousemove", onMove);
+          window.removeEventListener("mouseup", onUp);
+          if (state.cropSaveTimeout) clearTimeout(state.cropSaveTimeout);
+          state.cropSaveTimeout = setTimeout(() => saveVideoCrop(state.crop), 300);
+        };
+
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+      });
+    });
   }
 
   window.openVideoStudio = openVideoStudio;

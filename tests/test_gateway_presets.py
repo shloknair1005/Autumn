@@ -115,8 +115,9 @@ def test_api_create_job_with_preset_id():
         job_resp = client.post(
             "/api/jobs",
             json={
-                "source_kind": "topic",
+                "source_kind": "text",
                 "source_value": "Future of Autonomous Agents",
+                "video_path": "data/recordings/demo.mp4",
                 "preset_id": preset["id"],
             },
         )

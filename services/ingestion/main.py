@@ -88,41 +88,11 @@ def ingest(req: IngestRequest):
         elif kind == "video":
             transcript = parse_media_video(val)
             sources = []
-        elif kind == "topic":
-            clean_topic = val.strip()
-            focus_plan = None
-            if focus_hashtags:
-                focus_plan = analyze_focus_weights(focus_hashtags, clean_topic)
-                job_options["focus_hashtags"] = focus_hashtags
-                job_options["focus_plan"] = focus_plan
-                update_job_options(req.job_id, job_options)
-
-            res = search(clean_topic, focus_plan=focus_plan)
-            snippets_text = (res.get("text") or "").strip()
-            sources = res.get("sources", [])
-
-            transcript_parts = [
-                f"# PRIMARY TARGET TOPIC: {clean_topic}",
-                f"Topic Focus: Write an authoritative, technical, and comprehensive publication strictly and directly about '{clean_topic}'.",
-            ]
-            if focus_plan:
-                focus_block = build_focus_prompt_block(focus_plan, "general")
-                if focus_block:
-                    transcript_parts.append(focus_block.strip())
-
-            if snippets_text:
-                transcript_parts.append(f"## Verified Research & Technical Context\n{snippets_text}")
-            else:
-                transcript_parts.append(
-                    f"## Topic Overview & Architectural Analysis\n"
-                    f"Core principles, system dynamics, engineering trade-offs, and implementation strategies for {clean_topic}."
-                )
-            transcript = "\n\n".join(transcript_parts)
         else:
             transcript = parse_text(val)
             sources = []
 
-        if kind != "topic" and focus_hashtags:
+        if focus_hashtags:
             context_sample = transcript.strip()[:1500] or val.strip()
             focus_plan = analyze_focus_weights(focus_hashtags, context_sample)
             job_options["focus_hashtags"] = focus_hashtags
@@ -138,7 +108,7 @@ def ingest(req: IngestRequest):
         # Generate multi-tier executive summary (IR) and save in job options
         executive_summary = generate_executive_summary(
             transcript,
-            topic=val if kind == "topic" else (job_options.get("topic") or None),
+            topic=job_options.get("topic") or None,
         )
         job_options["executive_summary"] = executive_summary
         update_job_options(req.job_id, job_options)

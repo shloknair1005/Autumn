@@ -209,8 +209,9 @@ def test_gateway_api_accepts_infographic_count():
         resp = client.post(
             "/api/jobs",
             json={
-                "source_kind": "topic",
+                "source_kind": "text",
                 "source_value": "Autonomous Agents in Data Engineering",
+                "video_path": "data/recordings/demo.mp4",
                 "options": {
                     "formats": ["blog"],
                     "include_infographics": True,
