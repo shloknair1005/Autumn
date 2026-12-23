@@ -1,9 +1,10 @@
 """Document parsing module supporting PDF, DOCX, TXT, MD, and subtitle formats."""
 
 import io
+import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Optional, Union
-import docx
 from pypdf import PdfReader
 
 from services.ingestion.source import clean_subtitle_text
@@ -53,6 +54,30 @@ def extract_text_from_pdf(source: Union[str, Path, bytes, io.BytesIO]) -> str:
     return "\n\n".join(text_pages).strip()
 
 
+def _extract_docx_xml_fallback(source: Union[str, Path, bytes, io.BytesIO]) -> str:
+    """Zero-dependency fallback for .docx extraction via word/document.xml."""
+    if isinstance(source, io.BytesIO):
+        source.seek(0)
+        zf_target: Union[str, Path, io.BytesIO] = source
+    elif isinstance(source, bytes):
+        zf_target = io.BytesIO(source)
+    else:
+        zf_target = source
+
+    with zipfile.ZipFile(zf_target, "r") as zf:
+        xml_bytes = zf.read("word/document.xml")
+
+    root = ET.fromstring(xml_bytes)
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    blocks = []
+    for p in root.findall(".//w:p", ns):
+        parts = [t.text for t in p.findall(".//w:t", ns) if t.text]
+        line = "".join(parts).strip()
+        if line:
+            blocks.append(line)
+    return "\n\n".join(blocks).strip()
+
+
 def extract_text_from_docx(source: Union[str, Path, bytes, io.BytesIO]) -> str:
     """Extract clean structured text from DOCX files including headings, paragraphs, and tables."""
     stream: Union[str, Path, io.BytesIO]
@@ -61,7 +86,12 @@ def extract_text_from_docx(source: Union[str, Path, bytes, io.BytesIO]) -> str:
     else:
         stream = source
 
-    doc = docx.Document(stream)
+    try:
+        import docx
+        doc = docx.Document(stream)
+    except Exception:
+        return _extract_docx_xml_fallback(source)
+
     text_blocks = []
 
     for paragraph in doc.paragraphs:
