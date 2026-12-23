@@ -683,6 +683,12 @@ def execute_finalization_render(
         except Exception:
             job_opts = {}
 
+    # Validate draft exists before mutating job status to running
+    if not custom_draft:
+        draft_record = get_template_draft(job_id, format_type, template_id)
+        if not draft_record:
+            raise ValueError(f"No draft found for job {job_id}, format {format_type}, template {template_id}")
+
     update_job_status(job_id, "running")
 
     # If user provided a custom draft from Template Studio, save it and skip AI expansion

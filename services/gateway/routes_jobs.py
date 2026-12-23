@@ -436,13 +436,16 @@ def api_finalize_job_template(job_id: str, req: FinalizeJobRequest, background_t
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} not found")
 
-    result = execute_finalization_render(
-        job_id=job_id,
-        format_type=req.format,
-        template_id=req.template_id,
-        expand_with_ai=req.expand_with_ai,
-        custom_draft=req.custom_draft,
-    )
+    try:
+        result = execute_finalization_render(
+            job_id=job_id,
+            format_type=req.format,
+            template_id=req.template_id,
+            expand_with_ai=req.expand_with_ai,
+            custom_draft=req.custom_draft,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(ve))
     return {
         "job_id": job_id,
         "format": req.format,
